@@ -39,7 +39,8 @@ export function openDb(): Database.Database {
     CREATE TABLE IF NOT EXISTS leaving_soon (
       item_id    TEXT PRIMARY KEY,
       first_seen TEXT NOT NULL,
-      expires_on TEXT NOT NULL
+      expires_on TEXT NOT NULL,
+      last_seen  TEXT
     );
 
     CREATE TABLE IF NOT EXISTS settings (
@@ -155,6 +156,15 @@ export function openDb(): Database.Database {
   if (!sessionCols.includes('last_active_at')) {
     _db.exec(`ALTER TABLE sessions ADD COLUMN last_active_at TEXT`);
     _db.exec(`UPDATE sessions SET last_active_at = datetime('now')`);
+  }
+
+  // Migration: add last_seen to leaving_soon so pruning can use a grace period
+  const leavingCols = (_db.pragma('table_info(leaving_soon)') as { name: string }[]).map(
+    (c) => c.name,
+  );
+  if (!leavingCols.includes('last_seen')) {
+    _db.exec(`ALTER TABLE leaving_soon ADD COLUMN last_seen TEXT`);
+    _db.exec(`UPDATE leaving_soon SET last_seen = date('now')`);
   }
 
   // Migration: add jellyfin_last_saved to media for partial sync

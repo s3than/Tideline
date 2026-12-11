@@ -21,9 +21,9 @@ export function getLeavingSoonEntry(itemId: string): LeavingSoonEntry | null {
 export function upsertLeavingSoon(itemId: string, entry: LeavingSoonEntry): void {
   openDb()
     .prepare(
-      'INSERT OR REPLACE INTO leaving_soon (item_id, first_seen, expires_on) VALUES (?, ?, ?)',
+      'INSERT OR REPLACE INTO leaving_soon (item_id, first_seen, expires_on, last_seen) VALUES (?, ?, ?, ?)',
     )
-    .run(itemId, entry.firstSeen, entry.expiresOn);
+    .run(itemId, entry.firstSeen, entry.expiresOn, todayStr());
 }
 
 export function tagItemLeavingSoon(itemId: string, entry: LeavingSoonEntry): void {
@@ -37,18 +37,33 @@ export function removeLeavingSoon(itemId: string): void {
   openDb().prepare('DELETE FROM leaving_soon WHERE item_id = ?').run(itemId);
 }
 
+// Days an entry may be absent from the synced media set before it is deleted.
+// Deleting immediately loses first_seen/expires_on (the countdown) whenever a sync
+// transiently misses an item, so absent entries get a grace period instead.
+const PRUNE_GRACE_DAYS = 7;
+
 export function pruneStaleLeavingSoon(): void {
-  openDb()
-    .prepare(
+  const db = openDb();
+  db.transaction(() => {
+    // Refresh last_seen for everything currently tagged leaving-soon
+    db.prepare(
       `
-    DELETE FROM leaving_soon
-    WHERE item_id NOT IN (
-      SELECT jellyfin_id FROM media WHERE leaving_soon = 1
-    )
-    AND EXISTS (
-      SELECT 1 FROM media WHERE leaving_soon = 1
-    )
-  `,
-    )
-    .run();
+      UPDATE leaving_soon SET last_seen = ?
+      WHERE item_id IN (SELECT jellyfin_id FROM media WHERE leaving_soon = 1)
+    `,
+    ).run(todayStr());
+
+    db.prepare(
+      `
+      DELETE FROM leaving_soon
+      WHERE item_id NOT IN (
+        SELECT jellyfin_id FROM media WHERE leaving_soon = 1
+      )
+      AND COALESCE(last_seen, ?) < date(?, '-' || ? || ' days')
+      AND EXISTS (
+        SELECT 1 FROM media WHERE leaving_soon = 1
+      )
+    `,
+    ).run(todayStr(), todayStr(), PRUNE_GRACE_DAYS);
+  })();
 }

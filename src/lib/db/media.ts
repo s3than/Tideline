@@ -215,14 +215,14 @@ function queryLeavingSoon(slug?: string): LeavingSoonMediaRow[] {
   const untracked = rows.filter((r) => r.expires_on === null);
   if (untracked.length > 0) {
     const initStmt = db.prepare(
-      'INSERT OR IGNORE INTO leaving_soon (item_id, first_seen, expires_on) VALUES (?, ?, ?)',
+      'INSERT OR IGNORE INTO leaving_soon (item_id, first_seen, expires_on, last_seen) VALUES (?, ?, ?, ?)',
     );
     db.transaction(() => {
       for (const row of untracked) {
         const days = row.leaving_days ?? 30;
         const expires = new Date(today);
         expires.setDate(expires.getDate() + days);
-        initStmt.run(row.jellyfin_id, today, expires.toISOString().slice(0, 10));
+        initStmt.run(row.jellyfin_id, today, expires.toISOString().slice(0, 10), today);
       }
     })();
   }

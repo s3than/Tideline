@@ -28,7 +28,28 @@ function parseLeavingDays(tags: string[]): number | null {
   return tag ? parseInt(tag.slice(3), 10) : null;
 }
 
-export async function syncLibrary(lib: LibraryRow): Promise<SyncResult> {
+// Serialise all syncs. diffSyncLibrary deletes Season rows then awaits Jellyfin before
+// re-adding them; a concurrent sync's prune in that window would see them missing.
+let syncQueue: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = syncQueue.then(fn, fn);
+  syncQueue = run.catch(() => {});
+  return run;
+}
+
+export function syncLibrary(lib: LibraryRow): Promise<SyncResult> {
+  return exclusive(() => syncLibraryUnlocked(lib));
+}
+
+export function syncAllLibraries(): Promise<SyncResult[]> {
+  return exclusive(syncAllLibrariesUnlocked);
+}
+
+export function diffSyncAllLibraries(): Promise<SyncResult[]> {
+  return exclusive(diffSyncAllLibrariesUnlocked);
+}
+
+async function syncLibraryUnlocked(lib: LibraryRow): Promise<SyncResult> {
   try {
     const jellyfinId = await getLibraryId(lib.jellyfinName);
     if (!jellyfinId) {
@@ -103,10 +124,10 @@ export async function syncLibrary(lib: LibraryRow): Promise<SyncResult> {
   }
 }
 
-export async function syncAllLibraries(): Promise<SyncResult[]> {
+async function syncAllLibrariesUnlocked(): Promise<SyncResult[]> {
   clearLibraryCache();
   const libraries = getLibraries().filter((lib) => !lib.isProxy);
-  const results = await Promise.all(libraries.map((lib) => syncLibrary(lib)));
+  const results = await Promise.all(libraries.map((lib) => syncLibraryUnlocked(lib)));
   pruneStaleLeavingSoon();
   pruneStaleKeepRequests();
   return results;
@@ -140,7 +161,7 @@ function itemToInsert(item: import('./jellyfin').JellyfinItem, lib: LibraryRow):
   };
 }
 
-export async function diffSyncLibrary(lib: LibraryRow): Promise<SyncResult> {
+async function diffSyncLibrary(lib: LibraryRow): Promise<SyncResult> {
   try {
     const jellyfinId = await getLibraryId(lib.jellyfinName);
     if (!jellyfinId) {
@@ -218,7 +239,7 @@ export async function diffSyncLibrary(lib: LibraryRow): Promise<SyncResult> {
   }
 }
 
-export async function diffSyncAllLibraries(): Promise<SyncResult[]> {
+async function diffSyncAllLibrariesUnlocked(): Promise<SyncResult[]> {
   clearLibraryCache();
   const libraries = getLibraries().filter((lib) => !lib.isProxy);
   const results = await Promise.all(libraries.map((lib) => diffSyncLibrary(lib)));
