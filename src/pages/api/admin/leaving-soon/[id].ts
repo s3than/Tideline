@@ -6,6 +6,8 @@ import {
   tagItemLeavingSoon,
   leavingSoonExpiry,
   getMediaById,
+  getSeasonIdsBySeriesId,
+  upsertLeavingSoon,
   getLibraries,
 } from '../../../../lib/db';
 import { sendNotification } from '../../../../lib/notifications';
@@ -39,6 +41,8 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
   try {
     const entry = leavingSoonExpiry(days);
     tagItemLeavingSoon(id, entry);
+    // Seasons share the series countdown so the collapsed show row starts at tag time.
+    for (const seasonId of getSeasonIdsBySeriesId(id)) upsertLeavingSoon(seasonId, entry);
     await addItemTags(id, ['leaving-soon', `lv-${days}`]);
 
     const item = getMediaById(id);

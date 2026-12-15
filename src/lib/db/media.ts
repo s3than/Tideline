@@ -217,8 +217,21 @@ function queryLeavingSoon(slug?: string): LeavingSoonMediaRow[] {
     const initStmt = db.prepare(
       'INSERT OR IGNORE INTO leaving_soon (item_id, first_seen, expires_on, last_seen) VALUES (?, ?, ?, ?)',
     );
+    const parentStmt = db.prepare(
+      'SELECT first_seen, expires_on FROM leaving_soon WHERE item_id = ?',
+    );
     db.transaction(() => {
       for (const row of untracked) {
+        // A season inherits its series' countdown so it starts when the show was
+        // tagged, not when the season was first discovered by a sync.
+        const parent = row.series_id
+          ? (parentStmt.get(row.series_id) as
+              { first_seen: string; expires_on: string } | undefined)
+          : undefined;
+        if (parent) {
+          initStmt.run(row.jellyfin_id, parent.first_seen, parent.expires_on, today);
+          continue;
+        }
         const days = row.leaving_days ?? 30;
         const expires = new Date(today);
         expires.setDate(expires.getDate() + days);
