@@ -44,6 +44,7 @@ export {
   enforceSessionLimit,
   getAllSessions,
   deleteSession,
+  deleteSessionById,
   deleteSessionsForUser,
   pruneExpiredSessions,
   SESSION_TTL_MS,

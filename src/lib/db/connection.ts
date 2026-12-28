@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { hashToken } from '../sessionHash';
 
 const DB_PATH = process.env.DB_FILE ?? '/data/tideline.db';
 
@@ -189,6 +190,16 @@ export function openDb(): Database.Database {
         DROP TABLE picks;
         ALTER TABLE picks_new RENAME TO picks;
       `);
+    })();
+  }
+
+  // Migration: hash session tokens that were stored in the clear
+  if ((_db.pragma('user_version', { simple: true }) as number) < 1) {
+    _db.transaction(() => {
+      const rows = _db!.prepare('SELECT token FROM sessions').all() as { token: string }[];
+      const update = _db!.prepare('UPDATE sessions SET token = ? WHERE token = ?');
+      for (const { token } of rows) update.run(hashToken(token), token);
+      _db!.pragma('user_version = 1');
     })();
   }
 

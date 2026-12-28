@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { openDb } from './connection';
 import type { SessionRow, UserRow } from './types';
 import { getUserById } from './users';
+import { hashToken } from '../sessionHash';
 
 // Opaque random tokens, never the user's own id — a leaked/guessed token can't
 // be derived from anything public, and sessions are individually revocable.
@@ -24,7 +25,7 @@ export function createSession(
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
   db.prepare(
     "INSERT INTO sessions (token, jellyfin_id, jellyfin_token, ip_address, user_agent, created_at, last_active_at, expires_at) VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?)",
-  ).run(token, jellyfinId, jellyfinToken, ipAddress, userAgent, expiresAt);
+  ).run(hashToken(token), jellyfinId, jellyfinToken, ipAddress, userAgent, expiresAt);
 
   return { token, expiresAt };
 }
@@ -33,11 +34,12 @@ export function getSessionUser(token: string): { user: UserRow; jellyfinToken: s
   const db = openDb();
   const row = db
     .prepare('SELECT jellyfin_id, jellyfin_token, expires_at FROM sessions WHERE token = ?')
-    .get(token) as { jellyfin_id: string; jellyfin_token: string; expires_at: string } | undefined;
+    .get(hashToken(token)) as
+    { jellyfin_id: string; jellyfin_token: string; expires_at: string } | undefined;
 
   if (!row) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    deleteSession(token);
     return null;
   }
   const user = getUserById(row.jellyfin_id);
@@ -53,7 +55,7 @@ export function touchSession(token: string): void {
       `UPDATE sessions SET last_active_at = datetime('now')
        WHERE token = ? AND (last_active_at IS NULL OR last_active_at < datetime('now', '-5 minutes'))`,
     )
-    .run(token);
+    .run(hashToken(token));
 }
 
 export function enforceSessionLimit(jellyfinId: string, max: number): void {
@@ -91,7 +93,7 @@ export function getAllSessions(): SessionRow[] {
   }[];
 
   return rows.map((r) => ({
-    token: r.token,
+    id: r.token,
     jellyfinId: r.jellyfin_id,
     userName: r.name,
     ipAddress: r.ip_address,
@@ -103,7 +105,12 @@ export function getAllSessions(): SessionRow[] {
 }
 
 export function deleteSession(token: string): void {
-  openDb().prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  deleteSessionById(hashToken(token));
+}
+
+// `id` is the stored hash, as listed to admins.
+export function deleteSessionById(id: string): void {
+  openDb().prepare('DELETE FROM sessions WHERE token = ?').run(id);
 }
 
 export function deleteSessionsForUser(jellyfinId: string): void {
