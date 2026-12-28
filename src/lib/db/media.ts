@@ -2,8 +2,6 @@ import { openDb } from './connection';
 import { lcgIndex, monthSeed } from '../pickSeed';
 import { getRecentPickIds } from './picks';
 import type { MediaRow, MediaInsert, LeavingSoonMediaRow, LibraryDisplayItem } from './types';
-import { todayStr } from '../format';
-import { daysLeft } from '../leavingDays';
 import { resolveDaysLeft } from './leavingSoon';
 
 function rowToMedia(row: {
@@ -183,29 +181,22 @@ export function getMediaCount(slug: string): number {
 }
 
 function queryLeavingSoon(slug?: string): LeavingSoonMediaRow[] {
-  const today = todayStr();
   const db = openDb();
 
-  type DbRow = Parameters<typeof rowToMedia>[0] & { expires_on: string | null };
-
-  const where = slug ? 'AND m.library_slug = ?' : '';
+  const where = slug ? 'AND library_slug = ?' : '';
   // Series before seasons, so a new season can inherit its series' countdown.
   const rows = db
     .prepare(
-      `SELECT m.*, l.expires_on
-       FROM media m
-       LEFT JOIN leaving_soon l ON l.item_id = m.jellyfin_id
-       WHERE m.leaving_soon = 1 ${where}
-       ORDER BY m.item_type = 'Season', m.sort_name ASC`,
+      `SELECT * FROM media
+       WHERE leaving_soon = 1 ${where}
+       ORDER BY item_type = 'Season', sort_name ASC`,
     )
-    .all(...(slug ? [slug] : [])) as DbRow[];
+    .all(...(slug ? [slug] : [])) as Parameters<typeof rowToMedia>[0][];
 
   const resolved = db.transaction(() =>
     rows.map((row) => ({
       ...rowToMedia(row),
-      resolvedDays: row.expires_on
-        ? daysLeft(row.expires_on, today)
-        : resolveDaysLeft(row.jellyfin_id, row.leaving_days, row.series_id),
+      resolvedDays: resolveDaysLeft(row.jellyfin_id, row.leaving_days, row.series_id),
     })),
   )();
 
@@ -215,6 +206,15 @@ function queryLeavingSoon(slug?: string): LeavingSoonMediaRow[] {
       a.resolvedDays - b.resolvedDays ||
       (a.sortName ?? '').localeCompare(b.sortName ?? ''),
   );
+}
+
+// Mirrors a tag change made in Jellyfin so it shows before the next sync.
+// `days` is null when the leaving-soon tag has been removed.
+export function setMediaLeaving(ids: string[], days: number | null): void {
+  const stmt = openDb().prepare(
+    'UPDATE media SET leaving_soon = ?, leaving_days = ? WHERE jellyfin_id = ?',
+  );
+  for (const id of ids) stmt.run(days == null ? 0 : 1, days, id);
 }
 
 export function getLeavingSoonMedia(slug: string): LeavingSoonMediaRow[] {

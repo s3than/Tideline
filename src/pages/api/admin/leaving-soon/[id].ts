@@ -9,6 +9,7 @@ import {
   getSeasonIdsBySeriesId,
   upsertLeavingSoon,
   getLibraries,
+  setMediaLeaving,
 } from '../../../../lib/db';
 import { sendNotification } from '../../../../lib/notifications';
 import {
@@ -48,6 +49,7 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
     for (const itemId of [id, ...seasonIds]) {
       await addItemTags(itemId, ['leaving-soon', `lv-${days}`]);
     }
+    setMediaLeaving([id, ...seasonIds], days);
 
     const item = getMediaById(id);
     if (item) {
