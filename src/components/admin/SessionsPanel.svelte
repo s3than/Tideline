@@ -5,7 +5,7 @@
   import AdminError from './AdminError.svelte';
 
   type SessionRow = {
-    token: string;
+    id: string;
     jellyfinId: string;
     userName: string;
     ipAddress: string | null;
@@ -18,7 +18,7 @@
   let { sessions: initial }: { sessions: SessionRow[] } = $props();
 
   let sessions: SessionRow[] = $state(untrack(() => initial));
-  let revokingToken: string | null = $state(null);
+  let revokingId: string | null = $state(null);
   let error: string | null = $state(null);
 
   function parseUserAgent(ua: string | null): string {
@@ -40,22 +40,22 @@
     return os ? `${browser} · ${os}` : browser;
   }
 
-  async function revoke(token: string) {
+  async function revoke(id: string) {
     if (!confirm('Revoke this session?')) return;
-    revokingToken = token;
+    revokingId = id;
     error = null;
     try {
-      const resp = await fetch(`/api/admin/sessions/${token}`, {
+      const resp = await fetch(`/api/admin/sessions/${id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error ?? 'Failed to revoke session');
-      sessions = sessions.filter((s) => s.token !== token);
+      sessions = sessions.filter((s) => s.id !== id);
     } catch (e: unknown) {
       error = toErrorMessage(e);
     } finally {
-      revokingToken = null;
+      revokingId = null;
     }
   }
 </script>
@@ -80,7 +80,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each sessions as session (session.token)}
+          {#each sessions as session (session.id)}
             <tr class="border-b border-white/10 transition-colors hover:bg-white/5 last:border-0">
               <td class="px-4 py-3 font-medium">{session.userName}</td>
               <td class="px-4 py-3 hidden lg:table-cell text-white/60">
@@ -95,11 +95,11 @@
               <td class="px-4 py-3">
                 <div class="flex items-center justify-end">
                   <button
-                    onclick={() => revoke(session.token)}
-                    disabled={revokingToken === session.token}
+                    onclick={() => revoke(session.id)}
+                    disabled={revokingId === session.id}
                     class="rounded-lg px-2.5 py-1 text-xs text-red-400/70 transition-colors hover:bg-red-500/10 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {revokingToken === session.token ? 'Revoking…' : 'Revoke'}
+                    {revokingId === session.id ? 'Revoking…' : 'Revoke'}
                   </button>
                 </div>
               </td>

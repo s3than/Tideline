@@ -15,7 +15,7 @@ export interface UserWithSessions extends UserRow {
 }
 
 export interface SessionRow {
-  token: string;
+  id: string;
   jellyfinId: string;
   userName: string;
   ipAddress: string | null;

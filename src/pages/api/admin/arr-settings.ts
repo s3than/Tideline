@@ -1,7 +1,8 @@
 import type { APIRoute } from 'astro';
-import { setSetting } from '../../../lib/db';
-import { verifyRadarr } from '../../../lib/arr/radarr';
-import { verifySonarr } from '../../../lib/arr/sonarr';
+import { getSetting, setSetting } from '../../../lib/db';
+import { verifyRadarr, resolveRadarrInternalUrl } from '../../../lib/arr/radarr';
+import { verifySonarr, resolveSonarrInternalUrl } from '../../../lib/arr/sonarr';
+import { needsNewKey } from '../../../lib/keyGuard';
 import { json, requireAdmin, validHttpUrl, toErrorMessage } from '../../../lib/response';
 
 export const PATCH: APIRoute = async ({ request, locals }) => {
@@ -32,6 +33,52 @@ export const PATCH: APIRoute = async ({ request, locals }) => {
   ] as const) {
     if (url !== null && url !== '' && !validHttpUrl(url)) {
       return json({ error: `Invalid ${label}` }, 400);
+    }
+  }
+
+  for (const arr of [
+    {
+      label: 'Radarr',
+      currentUrl: resolveRadarrInternalUrl(),
+      internal: radarrInternalUrl,
+      external: radarrUrl,
+      newKey: radarrApiKey,
+      envInternal: process.env.RADARR_INTERNAL_URL,
+      envExternal: process.env.RADARR_URL,
+      envKey: process.env.RADARR_API_KEY,
+      prefix: 'radarr',
+    },
+    {
+      label: 'Sonarr',
+      currentUrl: resolveSonarrInternalUrl(),
+      internal: sonarrInternalUrl,
+      external: sonarrUrl,
+      newKey: sonarrApiKey,
+      envInternal: process.env.SONARR_INTERNAL_URL,
+      envExternal: process.env.SONARR_URL,
+      envKey: process.env.SONARR_API_KEY,
+      prefix: 'sonarr',
+    },
+  ]) {
+    // What the server would call after this save: environment first, then the body.
+    const nextUrl =
+      arr.envInternal ||
+      (arr.internal ?? getSetting(`${arr.prefix}_internal_url`, '')) ||
+      arr.envExternal ||
+      (arr.external ?? getSetting(`${arr.prefix}_url`, ''));
+    if (
+      needsNewKey({
+        currentUrl: arr.currentUrl,
+        nextUrl,
+        newKey: !!arr.newKey,
+        storedKey: !!getSetting(`${arr.prefix}_api_key`, ''),
+        envKey: !!arr.envKey,
+      })
+    ) {
+      const error = arr.envKey
+        ? `${arr.label}: the API key comes from the environment, so set the new URL there too`
+        : `${arr.label}: enter the API key again to change the host`;
+      return json({ error }, 400);
     }
   }
 

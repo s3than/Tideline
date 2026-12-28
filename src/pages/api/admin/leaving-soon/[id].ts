@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { addItemTags, removeItemLeavingSoonTags } from '../../../../lib/jellyfin';
 import {
-  getSetting,
+  fallbackDays,
   clearKeepRequests,
   tagItemLeavingSoon,
   leavingSoonExpiry,
@@ -9,6 +9,8 @@ import {
   getSeasonIdsBySeriesId,
   upsertLeavingSoon,
   getLibraries,
+  setMediaLeaving,
+  removeLeavingSoon,
 } from '../../../../lib/db';
 import { sendNotification } from '../../../../lib/notifications';
 import {
@@ -26,24 +28,24 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
   const { id } = params;
   if (!id || !ITEM_ID_RE.test(id)) return json({ error: 'Bad request' }, 400);
 
-  let days: number;
-  try {
-    const body = await request.json().catch(() => ({}));
-    const parsed = Number(body?.days);
-    days =
-      Number.isFinite(parsed) && parsed > 0
-        ? parsed
-        : parseInt(getSetting('leaving_soon_days_fallback', '30'), 10);
-  } catch {
-    days = parseInt(getSetting('leaving_soon_days_fallback', '30'), 10);
+  const body = (await request.json().catch(() => ({}))) as { days?: unknown } | null;
+  const days = body?.days == null ? fallbackDays() : Number(body.days);
+  if (!Number.isInteger(days) || days < 1 || days > 365) {
+    return json({ error: 'days must be an integer 1–365' }, 400);
   }
 
   try {
+    const seasonIds = getSeasonIdsBySeriesId(id);
+    // Jellyfin first: nothing local changes unless it accepts the tags. Season tags
+    // must match too, or their old lv-N would override the new countdown.
+    for (const itemId of [id, ...seasonIds]) {
+      await addItemTags(itemId, ['leaving-soon', `lv-${days}`]);
+    }
     const entry = leavingSoonExpiry(days);
     tagItemLeavingSoon(id, entry);
     // Seasons share the series countdown so the collapsed show row starts at tag time.
-    for (const seasonId of getSeasonIdsBySeriesId(id)) upsertLeavingSoon(seasonId, entry);
-    await addItemTags(id, ['leaving-soon', `lv-${days}`]);
+    for (const seasonId of seasonIds) upsertLeavingSoon(seasonId, entry);
+    setMediaLeaving([id, ...seasonIds], days);
 
     const item = getMediaById(id);
     if (item) {
@@ -74,8 +76,13 @@ export const DELETE: APIRoute = async ({ params, locals, request }) => {
 
   try {
     const item = getMediaById(id);
-    await removeItemLeavingSoonTags(id);
-    clearKeepRequests(id);
+    const ids = [id, ...getSeasonIdsBySeriesId(id)];
+    for (const itemId of ids) await removeItemLeavingSoonTags(itemId);
+    for (const itemId of ids) {
+      removeLeavingSoon(itemId);
+      clearKeepRequests(itemId);
+    }
+    setMediaLeaving(ids, null);
 
     if (item) {
       const lib = getLibraries().find((l) => l.slug === item.librarySlug);

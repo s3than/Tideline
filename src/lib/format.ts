@@ -21,8 +21,11 @@ export function formatRuntime(ticks: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+// The server's local date, so countdowns tick over at midnight in TZ.
 export function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export function leavingBadgeClass(days: number): string {

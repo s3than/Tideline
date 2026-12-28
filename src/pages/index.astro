@@ -10,11 +10,13 @@ import {
   enrichLeavingSoon,
   sortByDays,
   itemDays,
+  unlessExpired,
   type JellyfinItem,
 } from '../lib/jellyfin';
 import {
   getLibraries,
   getLibrarySyncedAt,
+  isLocalLibrary,
   getLeavingSoonMedia,
   getUserLibrarySort,
   getKeepRequestItemIdsForUser,
@@ -71,6 +73,12 @@ function groupByShow(items: JellyfinItem[]): ShowEntry[] {
   const result: ShowEntry[] = standalones.map((item) => ({ grouped: false, item }));
   const standaloneIds = new Set(standalones.map((s) => s.Id));
 
+  // A show that is leaving as a whole still counts down to its soonest season.
+  for (const item of standalones) {
+    const seasons = seasonMap.get(item.Id);
+    if (seasons) item.resolvedDays = Math.min(itemDays(item), ...seasons.map(itemDays));
+  }
+
   for (const [seriesId, seasons] of seasonMap.entries()) {
     if (standaloneIds.has(seriesId)) continue;
     const sorted = [...seasons].sort((a, b) => (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0));
@@ -92,7 +100,9 @@ if (libraries.length === 0 && Astro.locals.user?.isAdministrator) {
 }
 const noLibraries = libraries.length === 0;
 
-const jellyfinIds = await Promise.all(libraries.map((lib) => getLibraryId(lib.jellyfinName)));
+const jellyfinIds = await Promise.all(
+  libraries.map((lib) => getLibraryId(lib.jellyfinName).catch(unlessExpired(null))),
+);
 
 const resolvedLibs = libraries.map((lib, i) => ({ ...lib, jellyfinId: jellyfinIds[i] }));
 const leavingSoonLibs = resolvedLibs.filter(
@@ -100,8 +110,11 @@ const leavingSoonLibs = resolvedLibs.filter(
     lib.viewLeavingSoon && lib.itemType !== 'Collection',
 );
 
+const userToken = Astro.locals.jellyfinToken;
+
 // Fetch picks and leaving-soon for all libraries in parallel.
-// Synced libraries (Movie and Series) are served from DB; Jellyfin is fallback for unsynced only.
+// Synced libraries (Movie and Series) are served from DB. Proxy and unsynced libraries come
+// from Jellyfin with the user's token.
 const leavingSoonTypes = (type: 'Movie' | 'Series') =>
   type === 'Series' ? 'Series,Season' : 'Movie';
 
@@ -109,13 +122,13 @@ const [picks, leavingEntries] = await Promise.all([
   Promise.all(
     resolvedLibs.map((lib) =>
       lib.jellyfinId && lib.itemType !== 'Collection'
-        ? getMonthPick(lib.jellyfinId, lib)
+        ? getMonthPick(lib.jellyfinId, lib, userToken).catch(unlessExpired(null))
         : Promise.resolve(null),
     ),
   ),
   Promise.all(
     leavingSoonLibs.map(async (lib): Promise<ShowEntry[]> => {
-      const synced = getLibrarySyncedAt(lib.slug);
+      const synced = isLocalLibrary(lib) && getLibrarySyncedAt(lib.slug);
       let enrichedItems: JellyfinItem[];
 
       if (synced) {
@@ -133,7 +146,11 @@ const [picks, leavingEntries] = await Promise.all([
           IndexNumber: row.indexNumber ?? undefined,
         }));
       } else if (lib.jellyfinId) {
-        const raw = await getLeavingSoonItems(lib.jellyfinId, leavingSoonTypes(lib.itemType));
+        const raw = await getLeavingSoonItems(
+          lib.jellyfinId,
+          leavingSoonTypes(lib.itemType),
+          userToken,
+        ).catch(unlessExpired<JellyfinItem[]>([]));
         enrichedItems = enrichLeavingSoon(raw);
       } else {
         enrichedItems = [];

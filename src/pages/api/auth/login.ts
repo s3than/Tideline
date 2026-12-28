@@ -4,13 +4,15 @@ import {
   createSession,
   enforceSessionLimit,
   SESSION_TTL_MS,
-  isLoginLocked,
-  recordFailedLogin,
+  reserveLoginAttempt,
+  releaseLoginAttempt,
   clearLoginAttempts,
   getSetting,
 } from '../../../lib/db';
 import { jellyfinBase } from '../../../lib/jellyfin/client';
 import { json } from '../../../lib/response';
+import { deviceIdFor } from '../../../lib/sessionCrypto';
+import { randomUUID } from 'node:crypto';
 
 interface JellyfinAuthResponse {
   AccessToken: string;
@@ -46,11 +48,6 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   const ip = resolveClientIp(request, clientAddress);
   console.log('[auth/login] Client IP resolved:', ip);
 
-  if (ip && isLoginLocked(ip)) {
-    console.warn('[auth/login] IP locked due to rate limiting:', ip);
-    return json({ error: 'Too many failed attempts. Try again later.' }, 429);
-  }
-
   let username: string, password: string;
   try {
     const body = (await request.json()) as { username?: string; password?: string };
@@ -68,15 +65,24 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
 
   const jellyfinUrl = jellyfinBase();
+  if (ip && !reserveLoginAttempt(ip)) {
+    console.warn('[auth/login] IP locked due to rate limiting:', ip);
+    return json({ error: 'Too many failed attempts. Try again later.' }, 429);
+  }
   console.log('[auth/login] Attempting Jellyfin auth at:', jellyfinUrl);
+  // Identifies this browser across logins, so signing in again reuses one Jellyfin device.
+  const existingBrowserId = cookies.get('device')?.value;
+  const browserId = /^[0-9a-f-]{36}$/.test(existingBrowserId ?? '')
+    ? existingBrowserId!
+    : randomUUID();
+  const deviceId = deviceIdFor(browserId, username);
   let resp: Response;
   try {
     resp = await fetch(`${jellyfinUrl}/Users/AuthenticateByName`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization:
-          'MediaBrowser Client="Tideline", Device="Server", DeviceId="tideline-server", Version="1.0.0"',
+        Authorization: `MediaBrowser Client="Tideline", Device="Server", DeviceId="${deviceId}", Version="1.0.0"`,
       },
       body: JSON.stringify({ Username: username, Pw: password }),
     });
@@ -86,12 +92,17 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
       '[auth/login] Jellyfin request failed:',
       e instanceof Error ? e.message : String(e),
     );
+    if (ip) releaseLoginAttempt(ip);
     return json({ error: 'Could not reach Jellyfin server' }, 502);
   }
 
   if (!resp.ok) {
     console.warn('[auth/login] Jellyfin auth rejected (status ' + resp.status + ')');
-    if (ip) recordFailedLogin(ip);
+    // Only a rejection counts against the caller; a Jellyfin fault does not.
+    if (resp.status >= 500) {
+      if (ip) releaseLoginAttempt(ip);
+      return json({ error: 'Jellyfin returned an error' }, 502);
+    }
     return json({ error: 'Invalid username or password' }, 401);
   }
 
@@ -101,6 +112,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     console.log('[auth/login] Jellyfin auth successful for user:', auth.User.Name);
   } catch (e) {
     console.error('[auth/login] Failed to parse Jellyfin response:', e);
+    if (ip) releaseLoginAttempt(ip);
     return json({ error: 'Invalid Jellyfin response' }, 502);
   }
 
@@ -116,7 +128,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   console.log('[auth/login] User upserted:', auth.User.Name);
 
   const userAgent = request.headers.get('user-agent');
-  const { token } = createSession(auth.User.Id, auth.AccessToken, ip, userAgent);
+  const { token } = createSession(auth.User.Id, auth.AccessToken, ip, userAgent, deviceId);
   console.log('[auth/login] Session created for user:', auth.User.Name);
 
   const maxSessions = parseInt(getSetting('max_sessions_per_user', '5'), 10);
@@ -129,6 +141,13 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     sameSite: 'strict',
     path: '/',
     maxAge: SESSION_TTL_MS / 1000,
+  });
+  cookies.set('device', browserId, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'strict',
+    path: '/api/auth',
+    maxAge: 365 * 24 * 60 * 60,
   });
   console.log('[auth/login] Auth cookie set, login successful');
 

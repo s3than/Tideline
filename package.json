@@ -1,7 +1,7 @@
 {
   "name": "tideline",
   "type": "module",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "license": "MIT",
   "engines": {
     "node": ">=26"
@@ -11,6 +11,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "start": "node ./dist/server/entry.mjs",
+    "test": "node --test \"src/**/*.test.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

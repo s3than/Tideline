@@ -3,11 +3,12 @@ import { Image } from 'astro:assets';
 import Layout from '../../layouts/Layout.astro';
 import {
   getMediaById,
-  getLeavingSoonEntry,
+  resolveDaysLeft,
   getKeepRequestItemIdsForUser,
   getNominationItemIdsForUser,
   getNominationCount,
   getLibraries,
+  isLocalLibrary,
   deleteSession,
 } from '../../lib/db';
 import {
@@ -16,8 +17,6 @@ import {
   getSeriesSeasons,
   getCollectionItems,
   jellyfinWebUrl,
-  daysFromTags,
-  daysUntil,
   JellyfinSessionExpiredError,
 } from '../../lib/jellyfin';
 import {
@@ -30,13 +29,18 @@ import {
   isSonarrConfigured,
   resolveSonarrExternalUrl,
 } from '../../lib/arr/sonarr';
+import { ITEM_ID_RE } from '../../lib/response';
 import { formatRuntime, leavingBadgeClass } from '../../lib/format';
+import { parseLvDays, soonest } from '../../lib/leavingDays';
 
 const { id } = Astro.params;
-if (!id) return Astro.redirect('/');
+if (!id || !ITEM_ID_RE.test(id)) return new Response(null, { status: 404 });
 
 const userToken = Astro.locals.jellyfinToken;
-const localItem = getMediaById(id);
+// Ignore rows left over from a library that is now proxied, so Jellyfin decides visibility.
+const storedItem = getMediaById(id);
+const storedLibrary = getLibraries().find((l) => l.slug === storedItem?.librarySlug);
+const localItem = storedLibrary && isLocalLibrary(storedLibrary) ? storedItem : null;
 const localType = localItem?.itemType ?? null;
 
 function expireSession() {
@@ -103,12 +107,6 @@ const providerIds = localItem?.providerIds ?? jellyfinDetail?.ProviderIds ?? nul
 const seriesStatus = localItem?.seriesStatus ?? jellyfinDetail?.Status ?? null;
 const episodeCount = localItem?.episodeCount ?? jellyfinDetail?.EpisodeCount ?? null;
 
-// For Season items, build a richer nomination name so it's meaningful in the admin panel
-const seriesName = localItem?.seriesName ?? jellyfinDetail?.SeriesName ?? null;
-const indexNumber = localItem?.indexNumber ?? jellyfinDetail?.IndexNumber ?? null;
-const nominationName =
-  itemType === 'Season' && seriesName ? `${seriesName} : Season ${indexNumber ?? '?'}` : name;
-
 // Seasons aren't stored in the local DB until they're tagged, so fall back to the parent
 // Series' library slug (the Series item is always synced for a Series library).
 const nominationLibrarySlug =
@@ -117,27 +115,26 @@ const nominationLibrarySlug =
     ? (getMediaById(jellyfinDetail.SeriesId)?.librarySlug ?? '')
     : '');
 
-// Leaving-soon countdown for the main item
-const isLeavingSoon =
-  localItem?.leavingSoon ?? (jellyfinDetail?.Tags ?? []).includes('leaving-soon');
-let leavingDaysLeft: number | null = null;
-if (isLeavingSoon) {
-  const entry = getLeavingSoonEntry(id);
-  if (entry?.expiresOn) {
-    leavingDaysLeft = daysUntil(entry.expiresOn);
-  } else if (jellyfinDetail?.Tags?.length) {
-    leavingDaysLeft = daysFromTags(jellyfinDetail.Tags);
-  } else if (localItem?.leavingDays != null) {
-    leavingDaysLeft = localItem.leavingDays;
-  }
-}
-
 // Leaving-soon countdown per season (for Series pages)
 const seasonLeavingDays = new Map<string, number>();
 for (const season of seasons) {
-  const entry = getLeavingSoonEntry(season.Id);
-  if (entry?.expiresOn) seasonLeavingDays.set(season.Id, daysUntil(entry.expiresOn));
+  if (!season.Tags?.includes('leaving-soon')) continue;
+  seasonLeavingDays.set(season.Id, resolveDaysLeft(season.Id, parseLvDays(season.Tags), id));
 }
+
+// Leaving-soon countdown for the main item. A show counts down to its soonest season.
+const isLeavingSoon =
+  localItem?.leavingSoon ?? (jellyfinDetail?.Tags ?? []).includes('leaving-soon');
+const leavingDaysLeft = isLeavingSoon
+  ? soonest([
+      resolveDaysLeft(
+        id,
+        parseLvDays(jellyfinDetail?.Tags ?? []) ?? localItem?.leavingDays ?? null,
+        localItem?.seriesId ?? jellyfinDetail?.SeriesId,
+      ),
+      ...seasonLeavingDays.values(),
+    ])
+  : null;
 
 // Per-user button state — only computed when a user is logged in
 const userId = Astro.locals.user?.jellyfinId ?? null;
@@ -483,8 +480,6 @@ if (runtime) textMeta.push(runtime);
               type="button"
               data-nominate-toggle
               data-item-id={id}
-              data-item-name={nominationName}
-              data-library-slug={nominationLibrarySlug}
               data-active={String(nominateActive)}
               class:list={[
                 'nominate-btn inline-flex items-center gap-2 rounded-lg border border-white/15 px-5 py-2.5 text-sm font-medium text-white/70 transition-colors hover:border-white/30 hover:text-white',
@@ -507,13 +502,14 @@ if (runtime) textMeta.push(runtime);
                   clip-rule="evenodd"
                 />
               </svg>
-              {nominateActive ? 'Nominated' : 'Suggest leaving soon'}
+              <span class="nominate-label">
+                {nominateActive ? 'Nominated' : 'Suggest leaving soon'}
+              </span>
             </button>
-            {nominationCount > 0 && (
-              <p class="nominate-count pl-1 text-[11px] text-white/30">
-                {nominationCount} {nominationCount === 1 ? 'user' : 'users'} suggested
-              </p>
-            )}
+            <p class="nominate-count pl-1 text-[11px] text-white/30" data-count={nominationCount}>
+              {nominationCount > 0 &&
+                `${nominationCount} ${nominationCount === 1 ? 'user' : 'users'} suggested`}
+            </p>
           </div>
         )
       }
@@ -864,7 +860,7 @@ if (runtime) textMeta.push(runtime);
     btn.setAttribute('aria-pressed', String(active));
     btn.classList.toggle('nominate-active', active);
     btn.title = active ? 'Withdraw nomination' : 'Suggest this item should be leaving soon';
-    const label = btn.querySelector('svg ~ *') as HTMLElement | null;
+    const label = btn.querySelector<HTMLElement>('.nominate-label');
     if (label) label.textContent = active ? 'Nominated' : 'Suggest leaving soon';
     if (delta !== 0) {
       const countEl = btn.closest('div')?.querySelector<HTMLElement>('.nominate-count');
@@ -915,12 +911,6 @@ if (runtime) textMeta.push(runtime);
       const resp = await fetch(`/api/nominations/${id}`, {
         method: active ? 'DELETE' : 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: active
-          ? undefined
-          : JSON.stringify({
-              itemName: btn.dataset.itemName,
-              librarySlug: btn.dataset.librarySlug || null,
-            }),
       });
       if (resp.ok) {
         const next = !active;

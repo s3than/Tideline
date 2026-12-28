@@ -1,14 +1,14 @@
 import type { APIRoute } from 'astro';
-import { deleteSession } from '../../../../lib/db';
+import { deleteSessionById } from '../../../../lib/db';
 import { json, requireAdmin } from '../../../../lib/response';
 
 export const DELETE: APIRoute = ({ params, locals }) => {
   const deny = requireAdmin(locals);
   if (deny) return deny;
 
-  const { token } = params;
-  if (!token) return json({ error: 'Missing token' }, 400);
+  const { id } = params;
+  if (!id) return json({ error: 'Missing id' }, 400);
 
-  deleteSession(token);
+  deleteSessionById(id);
   return json({ ok: true });
 };

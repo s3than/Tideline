@@ -7,11 +7,13 @@ import {
   getMediaStubsForLibrary,
   deleteMediaByIds,
   deleteSeasonsByLibrary,
+  writeSync,
   type LibraryRow,
   type MediaInsert,
   type SyncResult,
 } from './db';
 import { toErrorMessage } from './response';
+import { parseLvDays } from './leavingDays';
 import {
   getLibraryId,
   fetchAllLibraryItems,
@@ -19,13 +21,36 @@ import {
   fetchItemsByIds,
   getLeavingSoonItems,
   clearLibraryCache,
+  type JellyfinItem,
 } from './jellyfin';
 
 export type { SyncResult };
 
-function parseLeavingDays(tags: string[]): number | null {
-  const tag = tags.find((t) => /^lv-\d+$/.test(t));
-  return tag ? parseInt(tag.slice(3), 10) : null;
+function seasonToInsert(item: JellyfinItem, lib: LibraryRow, seriesId: string): MediaInsert {
+  return {
+    jellyfinId: item.Id,
+    librarySlug: lib.slug,
+    name: item.Name,
+    sortName: item.SortName ?? null,
+    year: item.ProductionYear ?? null,
+    dateAdded: item.DateCreated ? item.DateCreated.slice(0, 10) : null,
+    overview: item.Overview ?? null,
+    posterTag: item.ImageTags?.Primary ?? null,
+    itemType: 'Season',
+    leavingSoon: true,
+    leavingDays: parseLvDays(item.Tags ?? []),
+    seriesId,
+    indexNumber: item.IndexNumber ?? null,
+    seriesName: item.SeriesName ?? null,
+  };
+}
+
+async function fetchSeasonRows(jellyfinId: string, lib: LibraryRow): Promise<MediaInsert[]> {
+  if (lib.itemType !== 'Series') return [];
+  const items = await getLeavingSoonItems(jellyfinId, 'Series,Season');
+  return items.flatMap((item) =>
+    item.Type === 'Season' && item.SeriesId ? [seasonToInsert(item, lib, item.SeriesId)] : [],
+  );
 }
 
 // Serialise all syncs. diffSyncLibrary deletes Season rows then awaits Jellyfin before
@@ -63,60 +88,13 @@ async function syncLibraryUnlocked(lib: LibraryRow): Promise<SyncResult> {
 
     const items = await fetchAllLibraryItems(jellyfinId, lib.itemType);
 
-    const rows: MediaInsert[] = items.map((item) => ({
-      jellyfinId: item.Id,
-      librarySlug: lib.slug,
-      name: item.Name,
-      sortName: item.SortName ?? null,
-      year: item.ProductionYear ?? null,
-      premiereDate: item.PremiereDate ? item.PremiereDate.slice(0, 10) : null,
-      dateAdded: item.DateCreated ? item.DateCreated.slice(0, 10) : null,
-      overview: item.Overview ?? null,
-      tagline: item.Taglines?.[0] ?? null,
-      posterTag: item.ImageTags?.Primary ?? null,
-      backdropTag: item.BackdropImageTags?.[0] ?? null,
-      communityRating: item.CommunityRating ?? null,
-      criticRating: item.CriticRating ?? null,
-      officialRating: item.OfficialRating ?? null,
-      genres: item.Genres?.length ? item.Genres : null,
-      providerIds:
-        item.ProviderIds && Object.keys(item.ProviderIds).length ? item.ProviderIds : null,
-      runtimeTicks: item.RunTimeTicks ?? null,
-      seriesStatus: item.Status ?? null,
-      episodeCount: item.EpisodeCount ?? null,
-      itemType: lib.itemType,
-      leavingSoon: item.Tags?.includes('leaving-soon') ?? false,
-      leavingDays: parseLeavingDays(item.Tags ?? []),
-      jellyfinLastSaved: item.DateLastSaved ?? null,
-    }));
+    const rows = items.map((item) => itemToInsert(item, lib));
+    const seasonRows = await fetchSeasonRows(jellyfinId, lib);
 
-    const seasonRows: MediaInsert[] = [];
-    if (lib.itemType === 'Series') {
-      const leavingItems = await getLeavingSoonItems(jellyfinId, 'Series,Season');
-      for (const item of leavingItems) {
-        if (item.Type === 'Season' && item.SeriesId) {
-          seasonRows.push({
-            jellyfinId: item.Id,
-            librarySlug: lib.slug,
-            name: item.Name,
-            sortName: item.SortName ?? null,
-            year: item.ProductionYear ?? null,
-            dateAdded: item.DateCreated ? item.DateCreated.slice(0, 10) : null,
-            overview: item.Overview ?? null,
-            posterTag: item.ImageTags?.Primary ?? null,
-            itemType: 'Season',
-            leavingSoon: true,
-            leavingDays: parseLeavingDays(item.Tags ?? []),
-            seriesId: item.SeriesId,
-            indexNumber: item.IndexNumber ?? null,
-            seriesName: item.SeriesName ?? null,
-          });
-        }
-      }
-    }
-
-    clearMediaByLibrary(lib.slug);
-    upsertMediaBatch([...rows, ...seasonRows]);
+    writeSync(() => {
+      clearMediaByLibrary(lib.slug);
+      upsertMediaBatch([...rows, ...seasonRows]);
+    });
 
     return { slug: lib.slug, label: lib.label, synced: rows.length + seasonRows.length };
   } catch (err: unknown) {
@@ -133,7 +111,7 @@ async function syncAllLibrariesUnlocked(): Promise<SyncResult[]> {
   return results;
 }
 
-function itemToInsert(item: import('./jellyfin').JellyfinItem, lib: LibraryRow): MediaInsert {
+function itemToInsert(item: JellyfinItem, lib: LibraryRow): MediaInsert {
   return {
     jellyfinId: item.Id,
     librarySlug: lib.slug,
@@ -156,7 +134,7 @@ function itemToInsert(item: import('./jellyfin').JellyfinItem, lib: LibraryRow):
     episodeCount: item.EpisodeCount ?? null,
     itemType: lib.itemType,
     leavingSoon: item.Tags?.includes('leaving-soon') ?? false,
-    leavingDays: parseLeavingDays(item.Tags ?? []),
+    leavingDays: parseLvDays(item.Tags ?? []),
     jellyfinLastSaved: item.DateLastSaved ?? null,
   };
 }
@@ -196,44 +174,21 @@ async function diffSyncLibrary(lib: LibraryRow): Promise<SyncResult> {
       }
     }
 
-    deleteMediaByIds(removed);
+    // Fetch everything before writing anything.
+    const items = await fetchItemsByIds(toFetch);
+    // Seasons: always re-fetch the leaving-soon set (small, cheap)
+    const seasonRows = await fetchSeasonRows(jellyfinId, lib);
 
-    let upserted = 0;
-    if (toFetch.length > 0) {
-      const items = await fetchItemsByIds(toFetch);
+    writeSync(() => {
+      deleteMediaByIds(removed);
       upsertMediaBatch(items.map((item) => itemToInsert(item, lib)));
-      upserted = items.length;
-    }
-
-    // Seasons: always re-fetch leaving-soon set (small, cheap)
-    if (lib.itemType === 'Series') {
-      deleteSeasonsByLibrary(lib.slug);
-      const leavingItems = await getLeavingSoonItems(jellyfinId, 'Series,Season');
-      const seasonRows: MediaInsert[] = [];
-      for (const item of leavingItems) {
-        if (item.Type === 'Season' && item.SeriesId) {
-          seasonRows.push({
-            jellyfinId: item.Id,
-            librarySlug: lib.slug,
-            name: item.Name,
-            sortName: item.SortName ?? null,
-            year: item.ProductionYear ?? null,
-            dateAdded: item.DateCreated ? item.DateCreated.slice(0, 10) : null,
-            overview: item.Overview ?? null,
-            posterTag: item.ImageTags?.Primary ?? null,
-            itemType: 'Season',
-            leavingSoon: true,
-            leavingDays: parseLeavingDays(item.Tags ?? []),
-            seriesId: item.SeriesId,
-            indexNumber: item.IndexNumber ?? null,
-            seriesName: item.SeriesName ?? null,
-          });
-        }
+      if (lib.itemType === 'Series') {
+        deleteSeasonsByLibrary(lib.slug);
+        upsertMediaBatch(seasonRows);
       }
-      upsertMediaBatch(seasonRows);
-    }
+    });
 
-    return { slug: lib.slug, label: lib.label, synced: upserted + removed.length };
+    return { slug: lib.slug, label: lib.label, synced: items.length + removed.length };
   } catch (err: unknown) {
     return { slug: lib.slug, label: lib.label, synced: 0, error: toErrorMessage(err) };
   }

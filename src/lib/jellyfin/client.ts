@@ -119,7 +119,7 @@ export async function verifyJellyfinServer(
   }
 }
 
-function makeHeaders(): HeadersInit {
+export function makeHeaders(): HeadersInit {
   return {
     Authorization: `MediaBrowser Token="${jellyfinApiKey()}"`,
     'Content-Type': 'application/json',
@@ -135,14 +135,31 @@ export class JellyfinSessionExpiredError extends Error {
   }
 }
 
+// `.catch()` handler for calls a page can live without. An expired session still
+// propagates so the middleware can sign the user out.
+export function unlessExpired<T>(fallback: T): (e: unknown) => T {
+  return (e) => {
+    if (e instanceof JellyfinSessionExpiredError) throw e;
+    console.error('[jellyfin]', e instanceof Error ? e.message : String(e));
+    return fallback;
+  };
+}
+
+export class JellyfinApiError extends Error {
+  constructor(
+    readonly status: number,
+    url: string,
+  ) {
+    super(`Jellyfin API ${status}: ${url}`);
+    this.name = 'JellyfinApiError';
+  }
+}
+
 export async function fetchJson<T>(path: string, userToken?: string): Promise<T> {
   const url = `${jellyfinBase()}${path}`;
   const headers = userToken
     ? { Authorization: `MediaBrowser Token="${userToken}"`, 'Content-Type': 'application/json' }
     : makeHeaders();
-  console.log(
-    `[fetchJson] using ${userToken ? `user token ...${userToken.slice(-6)}` : 'global key'}`,
-  );
   const start = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -156,7 +173,7 @@ export async function fetchJson<T>(path: string, userToken?: string): Promise<T>
   console.log(`[jellyfin] ${resp.status} ${path} (${ms}ms)`);
   if (!resp.ok) {
     if (resp.status === 401 && userToken) throw new JellyfinSessionExpiredError();
-    throw new Error(`Jellyfin API ${resp.status}: ${url}`);
+    throw new JellyfinApiError(resp.status, url);
   }
   return resp.json() as Promise<T>;
 }
@@ -202,14 +219,14 @@ export async function getLibraryId(name: string): Promise<string | null> {
 export async function searchItems(
   libraryId: string,
   query: string,
-  itemTypes: string,
+  itemType: 'Movie' | 'Series' | 'Collection',
   limit = 6,
   userToken?: string,
 ): Promise<JellyfinItem[]> {
   const data = await fetchJson<ItemsResponse>(
     `/Items?ParentId=${encodeURIComponent(libraryId)}&Recursive=true` +
       `&SearchTerm=${encodeURIComponent(query)}` +
-      `&IncludeItemTypes=${itemTypes}` +
+      `&IncludeItemTypes=${jellyfinItemType(itemType)}` +
       `&Fields=ImageTags,BackdropImageTags,ProductionYear,Overview,CommunityRating` +
       `&Limit=${limit}` +
       `&SortBy=SortName&SortOrder=Ascending`,
@@ -317,7 +334,7 @@ export async function getSeriesSeasons(
 ): Promise<JellyfinItem[]> {
   try {
     const data = await fetchJson<ItemsResponse>(
-      `/Shows/${seriesId}/Seasons?Fields=ImageTags,ProductionYear,EpisodeCount,ChildCount,IndexNumber,Overview`,
+      `/Shows/${seriesId}/Seasons?Fields=Tags,ImageTags,ProductionYear,EpisodeCount,ChildCount,IndexNumber,Overview`,
       userToken,
     );
     return data.Items ?? [];
@@ -463,11 +480,13 @@ export async function fetchItemsByIds(ids: string[]): Promise<JellyfinItem[]> {
 export async function getLeavingSoonItems(
   libraryId: string,
   itemTypes: string,
+  userToken?: string,
 ): Promise<JellyfinItem[]> {
   const data = await fetchJson<ItemsResponse>(
     `/Items?ParentId=${libraryId}&Recursive=true&Tags=leaving-soon` +
       `&IncludeItemTypes=${itemTypes}&Fields=${ITEM_FIELDS}` +
       `&SortBy=SortName&SortOrder=Ascending`,
+    userToken,
   );
   return data.Items;
 }
@@ -478,22 +497,6 @@ export async function refreshJellyfinLibrary(): Promise<void> {
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     await fetch(url, { method: 'POST', headers: makeHeaders(), signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export async function deleteJellyfinItem(jellyfinId: string): Promise<void> {
-  const url = `${jellyfinBase()}/Items/${jellyfinId}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const resp = await fetch(url, {
-      method: 'DELETE',
-      headers: makeHeaders(),
-      signal: controller.signal,
-    });
-    if (!resp.ok) throw new Error(`Jellyfin DELETE /Items/${jellyfinId} returned ${resp.status}`);
   } finally {
     clearTimeout(timer);
   }

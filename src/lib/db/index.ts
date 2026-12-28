@@ -17,7 +17,13 @@ export type {
 export { addSyncLogEntry, pruneSyncLog, getSyncLog } from './syncLog';
 export type { SyncLogEntry } from './syncLog';
 
-export { getLibraries, createLibrary, updateLibrary, deleteLibrary } from './libraries';
+export {
+  getLibraries,
+  isLocalLibrary,
+  createLibrary,
+  updateLibrary,
+  deleteLibrary,
+} from './libraries';
 export { getPickHistory, upsertPick, getRecentPickIds } from './picks';
 export {
   getLeavingSoonEntry,
@@ -26,9 +32,11 @@ export {
   pruneStaleLeavingSoon,
   removeLeavingSoon,
   leavingSoonExpiry,
+  resolveDaysLeft,
+  fallbackDays,
 } from './leavingSoon';
 export { getSetting, setSetting } from './settings';
-export { upsertUser, getUserById, getUsersWithSessionCounts } from './users';
+export { upsertUser, updateUserPolicy, getUserById, getUsersWithSessionCounts } from './users';
 export {
   createSession,
   getSessionUser,
@@ -36,12 +44,13 @@ export {
   enforceSessionLimit,
   getAllSessions,
   deleteSession,
+  deleteSessionById,
   deleteSessionsForUser,
   pruneExpiredSessions,
   SESSION_TTL_MS,
 } from './sessions';
 export { getUserLibrarySort, setUserLibrarySort } from './preferences';
-export { isLoginLocked, recordFailedLogin, clearLoginAttempts } from './loginAttempts';
+export { reserveLoginAttempt, releaseLoginAttempt, clearLoginAttempts } from './loginAttempts';
 export {
   addKeepRequest,
   removeKeepRequest,
@@ -72,6 +81,8 @@ export {
   getMediaById,
   getSeasonIdsBySeriesId,
   clearMediaByLibrary,
+  writeSync,
+  setMediaLeaving,
   getRandomPickFromMedia,
   getMediaStubsForLibrary,
   deleteMediaByIds,

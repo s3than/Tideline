@@ -31,6 +31,9 @@ jobs:
       - name: Type check
         run: npx --no-install astro check
 
+      - name: Test
+        run: npm test
+
   docker:
     needs: check
     if: github.event_name != 'pull_request'

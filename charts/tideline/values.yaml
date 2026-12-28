@@ -2,7 +2,7 @@
 replicaCount: 1
 
 image:
-  repository: codeberg.org/s3than/tideline
+  repository: ghcr.io/s3than/tideline
   tag: latest
   pullPolicy: IfNotPresent
 
@@ -44,6 +44,7 @@ jellyfin:
   existingSecretKey: 'jellyfin-api-key'
 
 # Extra environment variables, e.g. IMAGE_CACHE_MAX_MB or RATE_LIMIT_*.
+# Set TIDELINE_SECRET_KEY from a Secret to encrypt API keys saved in the UI.
 env: []
 # env:
 #   - name: IMAGE_CACHE_MAX_MB
@@ -65,6 +66,9 @@ securityContext:
   runAsNonRoot: true
   runAsUser: 1000
   allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
 
 nodeSelector: {}
 tolerations: []

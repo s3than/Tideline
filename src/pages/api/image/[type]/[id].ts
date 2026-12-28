@@ -21,7 +21,8 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     return json({ error: 'Bad request' }, 400);
   }
 
-  const cacheKey = `${type}:${id}:${width}:${tag}`;
+  // Per user, so a cached image never skips Jellyfin's permission check.
+  const cacheKey = `${locals.user.jellyfinId}:${type}:${id}:${width}:${tag}`;
   const upstream =
     `${jellyfinBase()}/Items/${id}/Images/${type}` +
     `?tag=${encodeURIComponent(tag)}&quality=85&maxWidth=${width}`;

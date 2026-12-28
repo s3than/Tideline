@@ -148,6 +148,9 @@ export async function dispatchWebhook(
   const resp = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    // A redirect could point anywhere, bypassing the address check above.
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
     body: buildBody(type, event, message, siteUrl, username, avatarUrl),
   });
   if (!resp.ok) throw new Error(`Webhook returned ${resp.status} ${resp.statusText}`);
@@ -171,5 +174,7 @@ export function sendNotification(event: NotificationEvent): void {
     ? (raw as WebhookType)
     : 'generic';
 
-  dispatchWebhook(url, type, event).catch(() => {});
+  dispatchWebhook(url, type, event).catch((e) =>
+    console.error('[webhook]', e instanceof Error ? e.message : String(e)),
+  );
 }

@@ -69,7 +69,12 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            # SQLite needs temp space, e.g. for VACUUM.
+            - name: tmp
+              mountPath: /tmp
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: data
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:

@@ -26,14 +26,37 @@ function getRateLimitConfig() {
   return { maxAttempts, windowMs, lockoutMs };
 }
 
-export function isLoginLocked(ip: string): boolean {
+function isLoginLocked(ip: string): boolean {
   const row = openDb().prepare('SELECT locked_until FROM login_attempts WHERE ip = ?').get(ip) as
     { locked_until: string | null } | undefined;
   if (!row?.locked_until) return false;
   return new Date(row.locked_until).getTime() > Date.now();
 }
 
-export function recordFailedLogin(ip: string): void {
+/**
+ * Counts an attempt before it is sent to Jellyfin, so parallel requests can't
+ * all pass the check first. Returns false if the IP is locked. Follow with
+ * clearLoginAttempts on success, or releaseLoginAttempt if Jellyfin failed.
+ */
+export function reserveLoginAttempt(ip: string): boolean {
+  if (isLoginLocked(ip)) return false;
+  recordAttempt(ip);
+  return true;
+}
+
+export function releaseLoginAttempt(ip: string): void {
+  const { maxAttempts } = getRateLimitConfig();
+  openDb()
+    .prepare(
+      `UPDATE login_attempts
+       SET count = count - 1,
+           locked_until = CASE WHEN count - 1 >= ? THEN locked_until ELSE NULL END
+       WHERE ip = ? AND count > 0`,
+    )
+    .run(maxAttempts, ip);
+}
+
+function recordAttempt(ip: string): void {
   const db = openDb();
   const now = Date.now();
   const { maxAttempts, windowMs, lockoutMs } = getRateLimitConfig();

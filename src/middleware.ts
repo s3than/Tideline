@@ -1,9 +1,12 @@
 import { defineMiddleware } from 'astro:middleware';
-import { getSessionUser, touchSession } from './lib/db';
-import { isJellyfinConfigured } from './lib/jellyfin/client';
+import { getSessionUser, touchSession, deleteSession } from './lib/db';
+import { isJellyfinConfigured, JellyfinSessionExpiredError } from './lib/jellyfin/client';
 import './lib/setupToken';
 import { initScheduler } from './lib/scheduler';
+import { revalidateUser } from './lib/auth';
+import { revokeLegacyDevice } from './lib/jellyfin/devices';
 import { logDistStructure } from './lib/startup-check';
+import { json } from './lib/response';
 
 // Log dist structure once at startup
 let startupLogged = false;
@@ -15,19 +18,16 @@ if (!startupLogged) {
 // Initialize scheduler (runs once)
 initScheduler();
 
+let legacyRevokeStarted = false;
+
 const PUBLIC = ['/login', '/api/auth/login', '/api/auth/logout'];
 
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self'",
-  "img-src 'self' data: blob:",
-  "worker-src blob: 'self'",
-  "connect-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-].join('; ');
+// The Content-Security-Policy header is set by Astro (astro.config.mjs).
+function setSecurityHeaders(resp: Response): Response {
+  resp.headers.set('X-Content-Type-Options', 'nosniff');
+  resp.headers.set('Referrer-Policy', 'same-origin');
+  return resp;
+}
 
 function isSetupPath(pathname: string): boolean {
   return pathname === '/setup' || pathname.startsWith('/api/setup/');
@@ -43,11 +43,15 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (!isJellyfinConfigured()) {
     if (!isSetupPath(pathname)) return context.redirect('/setup');
     const resp = await next();
-    resp.headers.set('Content-Security-Policy', CSP);
-    return resp;
+    return setSecurityHeaders(resp);
   }
 
   if (pathname === '/setup') return context.redirect('/');
+
+  if (!legacyRevokeStarted) {
+    legacyRevokeStarted = true;
+    void revokeLegacyDevice();
+  }
 
   if (!PUBLIC.includes(pathname)) {
     console.log('[middleware] Protected path, checking auth');
@@ -58,25 +62,35 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
 
     const session = getSessionUser(token);
-    if (!session) {
-      console.log('[middleware] Session not found, clearing cookie and redirecting');
+    const user = session && (await revalidateUser(session.user));
+    if (!session || !user) {
+      console.log('[middleware] Session not valid, clearing cookie and redirecting');
       context.cookies.delete('auth', { path: '/' });
       return context.redirect('/login');
     }
 
-    console.log('[middleware] Auth successful for user:', session.user.name);
-    context.locals.user = session.user;
+    console.log('[middleware] Auth successful for user:', user.name);
+    context.locals.user = user;
     context.locals.jellyfinToken = session.jellyfinToken;
     touchSession(token);
 
-    if (pathname.startsWith('/admin') && !session.user.isAdministrator) {
+    if (pathname.startsWith('/admin') && !user.isAdministrator) {
       console.log('[middleware] Non-admin accessing /admin, redirecting');
       return context.redirect('/');
     }
   }
   console.log('[middleware] Proceeding to next handler');
 
-  const resp = await next();
-  resp.headers.set('Content-Security-Policy', CSP);
-  return resp;
+  let resp: Response;
+  try {
+    resp = await next();
+  } catch (e) {
+    if (!(e instanceof JellyfinSessionExpiredError)) throw e;
+    const token = context.cookies.get('auth')?.value;
+    if (token) deleteSession(token);
+    context.cookies.delete('auth', { path: '/' });
+    if (pathname.startsWith('/api/')) return json({ error: e.message }, 401);
+    return context.redirect('/login');
+  }
+  return setSecurityHeaders(resp);
 });

@@ -2,7 +2,7 @@ import { openDb } from './connection';
 import { lcgIndex, monthSeed } from '../pickSeed';
 import { getRecentPickIds } from './picks';
 import type { MediaRow, MediaInsert, LeavingSoonMediaRow, LibraryDisplayItem } from './types';
-import { todayStr } from '../format';
+import { resolveDaysLeft } from './leavingSoon';
 
 function rowToMedia(row: {
   jellyfin_id: string;
@@ -120,6 +120,12 @@ export function upsertMediaBatch(rows: MediaInsert[]): void {
   })();
 }
 
+// Runs a sync's writes as one transaction, so readers never see a half-applied
+// library and a failure leaves the previous rows in place.
+export function writeSync(apply: () => void): void {
+  openDb().transaction(apply)();
+}
+
 export function getMediaStubsForLibrary(slug: string): Map<string, string | null> {
   const rows = openDb()
     .prepare(
@@ -181,66 +187,40 @@ export function getMediaCount(slug: string): number {
 }
 
 function queryLeavingSoon(slug?: string): LeavingSoonMediaRow[] {
-  const today = todayStr();
   const db = openDb();
 
-  type DbRow = Parameters<typeof rowToMedia>[0] & {
-    expires_on: string | null;
-    resolved_days: number;
-  };
-
-  const where = slug ? 'AND m.library_slug = ?' : '';
-  const order = slug
-    ? 'resolved_days ASC, m.sort_name ASC'
-    : 'm.library_slug ASC, resolved_days ASC, m.sort_name ASC';
-
+  const where = slug ? 'AND library_slug = ?' : '';
+  // Series before seasons, so a new season can inherit its series' countdown.
   const rows = db
     .prepare(
-      `
-    SELECT m.*,
-      l.expires_on,
-      CASE
-        WHEN l.expires_on IS NOT NULL
-          THEN MAX(0, CAST((julianday(l.expires_on) - julianday(?)) AS INTEGER))
-        ELSE COALESCE(m.leaving_days, 30)
-      END AS resolved_days
-    FROM media m
-    LEFT JOIN leaving_soon l ON l.item_id = m.jellyfin_id
-    WHERE m.leaving_soon = 1 ${where}
-    ORDER BY ${order}
-  `,
+      `SELECT * FROM media
+       WHERE leaving_soon = 1 ${where}
+       ORDER BY item_type = 'Season', sort_name ASC`,
     )
-    .all(...(slug ? [today, slug] : [today])) as DbRow[];
+    .all(...(slug ? [slug] : [])) as Parameters<typeof rowToMedia>[0][];
 
-  const untracked = rows.filter((r) => r.expires_on === null);
-  if (untracked.length > 0) {
-    const initStmt = db.prepare(
-      'INSERT OR IGNORE INTO leaving_soon (item_id, first_seen, expires_on, last_seen) VALUES (?, ?, ?, ?)',
-    );
-    const parentStmt = db.prepare(
-      'SELECT first_seen, expires_on FROM leaving_soon WHERE item_id = ?',
-    );
-    db.transaction(() => {
-      for (const row of untracked) {
-        // A season inherits its series' countdown so it starts when the show was
-        // tagged, not when the season was first discovered by a sync.
-        const parent = row.series_id
-          ? (parentStmt.get(row.series_id) as
-              { first_seen: string; expires_on: string } | undefined)
-          : undefined;
-        if (parent) {
-          initStmt.run(row.jellyfin_id, parent.first_seen, parent.expires_on, today);
-          continue;
-        }
-        const days = row.leaving_days ?? 30;
-        const expires = new Date(today);
-        expires.setDate(expires.getDate() + days);
-        initStmt.run(row.jellyfin_id, today, expires.toISOString().slice(0, 10), today);
-      }
-    })();
-  }
+  const resolved = db.transaction(() =>
+    rows.map((row) => ({
+      ...rowToMedia(row),
+      resolvedDays: resolveDaysLeft(row.jellyfin_id, row.leaving_days, row.series_id),
+    })),
+  )();
 
-  return rows.map((row) => ({ ...rowToMedia(row), resolvedDays: row.resolved_days }));
+  return resolved.sort(
+    (a, b) =>
+      a.librarySlug.localeCompare(b.librarySlug) ||
+      a.resolvedDays - b.resolvedDays ||
+      (a.sortName ?? '').localeCompare(b.sortName ?? ''),
+  );
+}
+
+// Mirrors a tag change made in Jellyfin so it shows before the next sync.
+// `days` is null when the leaving-soon tag has been removed.
+export function setMediaLeaving(ids: string[], days: number | null): void {
+  const stmt = openDb().prepare(
+    'UPDATE media SET leaving_soon = ?, leaving_days = ? WHERE jellyfin_id = ?',
+  );
+  for (const id of ids) stmt.run(days == null ? 0 : 1, days, id);
 }
 
 export function getLeavingSoonMedia(slug: string): LeavingSoonMediaRow[] {

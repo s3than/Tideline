@@ -39,12 +39,16 @@ async function tick(): Promise<void> {
   }
 }
 
+function logTickError(e: unknown): void {
+  console.error('[scheduler]', e instanceof Error ? e.message : String(e));
+}
+
 export function initScheduler(): void {
   if (pollTimer !== null) return;
   pollTimer = setInterval(() => {
-    tick().catch(() => {});
+    tick().catch(logTickError);
   }, 60_000);
-  tick().catch(() => {});
+  tick().catch(logTickError);
 }
 
 export function rescheduleNext(type: 'full' | 'partial' | 'both' = 'both'): void {

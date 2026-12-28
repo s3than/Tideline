@@ -8,7 +8,7 @@ export function resolveRadarrExternalUrl(): string {
   ).replace(/\/$/, '');
 }
 
-function resolveRadarrInternalUrl(): string {
+export function resolveRadarrInternalUrl(): string {
   const internal = (
     import.meta.env.RADARR_INTERNAL_URL ||
     process.env.RADARR_INTERNAL_URL ||
@@ -37,6 +37,7 @@ async function radarrFetch<T>(path: string, options?: RequestInit): Promise<T> {
   if (!resolveRadarrApiKey()) throw new Error('Radarr API key not configured');
 
   const resp = await fetch(`${base}${path}`, {
+    signal: AbortSignal.timeout(30_000),
     ...options,
     headers: { ...radarrHeaders(), ...((options?.headers as Record<string, string>) ?? {}) },
   });
@@ -63,6 +64,7 @@ export async function verifyRadarr(
   try {
     const resp = await fetch(`${base.replace(/\/$/, '')}/api/v3/system/status`, {
       headers: radarrHeaders(apiKey),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!resp.ok) return { ok: false, error: `Radarr returned ${resp.status}` };
     const data = (await resp.json()) as RadarrStatus;
