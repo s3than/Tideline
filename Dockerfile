@@ -22,6 +22,11 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 
+# A new volume mounted here inherits this ownership.
+RUN mkdir /data && chown node:node /data
+
+USER node
+
 EXPOSE 4321
 
 CMD ["node", "./dist/server/entry.mjs"]
