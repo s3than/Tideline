@@ -17,7 +17,13 @@ export type {
 export { addSyncLogEntry, pruneSyncLog, getSyncLog } from './syncLog';
 export type { SyncLogEntry } from './syncLog';
 
-export { getLibraries, createLibrary, updateLibrary, deleteLibrary } from './libraries';
+export {
+  getLibraries,
+  isLocalLibrary,
+  createLibrary,
+  updateLibrary,
+  deleteLibrary,
+} from './libraries';
 export { getPickHistory, upsertPick, getRecentPickIds } from './picks';
 export {
   getLeavingSoonEntry,

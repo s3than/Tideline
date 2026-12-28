@@ -1,8 +1,14 @@
 import type { JellyfinItem } from './types';
 import type { LibraryRow, MediaRow } from '../db';
-import { getPickHistory, upsertPick, getRandomPickFromMedia, getMediaById } from '../db';
+import {
+  getPickHistory,
+  upsertPick,
+  getRandomPickFromMedia,
+  getMediaById,
+  isLocalLibrary,
+} from '../db';
 import { lcgIndex, monthSeed } from '../pickSeed';
-import { fetchJson, ITEM_FIELDS, type ItemsResponse } from './client';
+import { fetchJson, getItemDetail, ITEM_FIELDS, type ItemsResponse } from './client';
 
 function mediaToJellyfinItem(row: MediaRow): JellyfinItem {
   return {
@@ -21,6 +27,7 @@ function mediaToJellyfinItem(row: MediaRow): JellyfinItem {
 export async function getMonthPick(
   jellyfinLibId: string,
   library: LibraryRow,
+  userToken?: string,
 ): Promise<JellyfinItem | null> {
   const now = new Date();
   const month = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -28,13 +35,23 @@ export async function getMonthPick(
   const history = getPickHistory(library.slug, 6);
   const thisMonth = history.find((e) => e.month === month);
 
-  if (thisMonth) {
+  const local = isLocalLibrary(library);
+  // Proxy and unsynced libraries only ever see what this user's token can see.
+  const token = local ? undefined : userToken;
+
+  if (thisMonth && local) {
     const cached = getMediaById(thisMonth.item_id);
     if (cached) return mediaToJellyfinItem(cached);
     // item was removed from media (library deleted/resynced) — fall through to pick a new one
   }
 
-  const mediaCandidate = getRandomPickFromMedia(library.slug, month);
+  if (thisMonth && !local) {
+    const visible = await getItemDetail(thisMonth.item_id, token);
+    if (visible) return visible;
+    // Not visible to this user — pick one they can see, without replacing the shared pick.
+  }
+
+  const mediaCandidate = local ? getRandomPickFromMedia(library.slug, month) : null;
   if (mediaCandidate) {
     upsertPick(library.slug, month, mediaCandidate.jellyfinId);
     return mediaToJellyfinItem(mediaCandidate);
@@ -50,6 +67,7 @@ export async function getMonthPick(
 
   const countData = await fetchJson<ItemsResponse>(
     `/Items?ParentId=${jellyfinLibId}&Recursive=true&IncludeItemTypes=${library.itemType}&Limit=0`,
+    token,
   );
   if (countData.TotalRecordCount === 0) return null;
 
@@ -67,6 +85,7 @@ export async function getMonthPick(
       fetchJson<ItemsResponse>(
         `/Items?ParentId=${jellyfinLibId}&Recursive=true&IncludeItemTypes=${library.itemType}` +
           `&SortBy=SortName&SortOrder=Ascending&StartIndex=${index}&Limit=1&Fields=${ITEM_FIELDS}`,
+        token,
       ),
     ),
   );
@@ -79,7 +98,7 @@ export async function getMonthPick(
     if (!candidate) break;
 
     if (!excluded.has(candidate.Id)) {
-      upsertPick(library.slug, month, candidate.Id);
+      if (!thisMonth) upsertPick(library.slug, month, candidate.Id);
       return candidate;
     }
   }

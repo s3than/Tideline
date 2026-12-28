@@ -4,6 +4,7 @@ import LibraryGrid from '../../components/LibraryGrid.svelte';
 import {
   getLibraries,
   getMediaPage,
+  isLocalLibrary,
   toLibraryDisplayItem,
   type LibraryDisplayItem,
 } from '../../lib/db';
@@ -19,8 +20,8 @@ let initialItems: LibraryDisplayItem[] = [];
 let total = 0;
 let hasData = false;
 
-const local = getMediaPage(library.slug, 0, PAGE_SIZE);
-if (local.total > 0) {
+const local = isLocalLibrary(library) ? getMediaPage(library.slug, 0, PAGE_SIZE) : null;
+if (local && local.total > 0) {
   hasData = true;
   total = local.total;
   initialItems = local.items.map(toLibraryDisplayItem);
@@ -28,7 +29,13 @@ if (local.total > 0) {
   const jellyfinId = await getLibraryId(library.jellyfinName);
   if (jellyfinId) {
     hasData = true;
-    const result = await getLibraryItems(jellyfinId, library.itemType, 0, PAGE_SIZE);
+    const result = await getLibraryItems(
+      jellyfinId,
+      library.itemType,
+      0,
+      PAGE_SIZE,
+      Astro.locals.jellyfinToken,
+    );
     total = result.total;
     initialItems = result.items.map(jellyfinItemToDisplayItem);
   }

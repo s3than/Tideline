@@ -7,7 +7,7 @@ import {
   jellyfinWebUrl,
   type JellyfinItem,
 } from '../../lib/jellyfin';
-import { getLibraries, getSetting, searchMedia, type MediaRow } from '../../lib/db';
+import { getLibraries, isLocalLibrary, searchMedia, type MediaRow } from '../../lib/db';
 import { json } from '../../lib/response';
 import type { SearchHit } from '../../lib/search';
 
@@ -56,12 +56,11 @@ export const GET: APIRoute = async ({ url, locals }) => {
   if (q.length < 2) return json({ groups: [] }, 200);
 
   const libraries = getLibraries();
-  const syncDisabled = getSetting('sync_enabled', '1') === '0';
   const userToken = locals.jellyfinToken;
 
   const groups = await Promise.all(
     libraries.map(async (lib): Promise<SearchGroup> => {
-      if (!lib.isProxy && !syncDisabled) {
+      if (isLocalLibrary(lib)) {
         const items = searchMedia(lib.slug, q, 6).map((row) => localHit(row));
         return { slug: lib.slug, label: lib.label, items };
       }

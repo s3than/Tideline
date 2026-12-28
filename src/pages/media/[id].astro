@@ -8,6 +8,7 @@ import {
   getNominationItemIdsForUser,
   getNominationCount,
   getLibraries,
+  isLocalLibrary,
   deleteSession,
 } from '../../lib/db';
 import {
@@ -36,7 +37,10 @@ const { id } = Astro.params;
 if (!id) return Astro.redirect('/');
 
 const userToken = Astro.locals.jellyfinToken;
-const localItem = getMediaById(id);
+// Ignore rows left over from a library that is now proxied, so Jellyfin decides visibility.
+const storedItem = getMediaById(id);
+const storedLibrary = getLibraries().find((l) => l.slug === storedItem?.librarySlug);
+const localItem = storedLibrary && isLocalLibrary(storedLibrary) ? storedItem : null;
 const localType = localItem?.itemType ?? null;
 
 function expireSession() {

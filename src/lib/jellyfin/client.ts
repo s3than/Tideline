@@ -463,11 +463,13 @@ export async function fetchItemsByIds(ids: string[]): Promise<JellyfinItem[]> {
 export async function getLeavingSoonItems(
   libraryId: string,
   itemTypes: string,
+  userToken?: string,
 ): Promise<JellyfinItem[]> {
   const data = await fetchJson<ItemsResponse>(
     `/Items?ParentId=${libraryId}&Recursive=true&Tags=leaving-soon` +
       `&IncludeItemTypes=${itemTypes}&Fields=${ITEM_FIELDS}` +
       `&SortBy=SortName&SortOrder=Ascending`,
+    userToken,
   );
   return data.Items;
 }

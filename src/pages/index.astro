@@ -15,6 +15,7 @@ import {
 import {
   getLibraries,
   getLibrarySyncedAt,
+  isLocalLibrary,
   getLeavingSoonMedia,
   getUserLibrarySort,
   getKeepRequestItemIdsForUser,
@@ -100,8 +101,11 @@ const leavingSoonLibs = resolvedLibs.filter(
     lib.viewLeavingSoon && lib.itemType !== 'Collection',
 );
 
+const userToken = Astro.locals.jellyfinToken;
+
 // Fetch picks and leaving-soon for all libraries in parallel.
-// Synced libraries (Movie and Series) are served from DB; Jellyfin is fallback for unsynced only.
+// Synced libraries (Movie and Series) are served from DB. Proxy and unsynced libraries come
+// from Jellyfin with the user's token.
 const leavingSoonTypes = (type: 'Movie' | 'Series') =>
   type === 'Series' ? 'Series,Season' : 'Movie';
 
@@ -109,13 +113,13 @@ const [picks, leavingEntries] = await Promise.all([
   Promise.all(
     resolvedLibs.map((lib) =>
       lib.jellyfinId && lib.itemType !== 'Collection'
-        ? getMonthPick(lib.jellyfinId, lib)
+        ? getMonthPick(lib.jellyfinId, lib, userToken)
         : Promise.resolve(null),
     ),
   ),
   Promise.all(
     leavingSoonLibs.map(async (lib): Promise<ShowEntry[]> => {
-      const synced = getLibrarySyncedAt(lib.slug);
+      const synced = isLocalLibrary(lib) && getLibrarySyncedAt(lib.slug);
       let enrichedItems: JellyfinItem[];
 
       if (synced) {
@@ -133,7 +137,11 @@ const [picks, leavingEntries] = await Promise.all([
           IndexNumber: row.indexNumber ?? undefined,
         }));
       } else if (lib.jellyfinId) {
-        const raw = await getLeavingSoonItems(lib.jellyfinId, leavingSoonTypes(lib.itemType));
+        const raw = await getLeavingSoonItems(
+          lib.jellyfinId,
+          leavingSoonTypes(lib.itemType),
+          userToken,
+        );
         enrichedItems = enrichLeavingSoon(raw);
       } else {
         enrichedItems = [];

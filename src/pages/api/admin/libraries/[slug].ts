@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import {
   updateLibrary,
   deleteLibrary,
+  clearMediaByLibrary,
   type UpdateLibraryInput,
   type LibrarySort,
 } from '../../../../lib/db';
@@ -43,6 +44,8 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
   if (body.isProxy !== undefined) input.isProxy = Boolean(body.isProxy);
 
   updateLibrary(slug, input);
+  // A proxy library keeps no local rows.
+  if (input.isProxy) clearMediaByLibrary(slug);
   return json({ ok: true });
 };
 

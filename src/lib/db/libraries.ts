@@ -1,4 +1,5 @@
 import { openDb } from './connection';
+import { getSetting } from './settings';
 import type { LibraryRow, LibrarySort, CreateLibraryInput, UpdateLibraryInput } from './types';
 
 export function getLibraries(): LibraryRow[] {
@@ -31,6 +32,12 @@ export function getLibraries(): LibraryRow[] {
     viewLeavingSoon: row.view_leaving_soon === 1,
     isProxy: row.is_proxy === 1,
   }));
+}
+
+// Only local libraries may be served from the database. Proxy libraries must go
+// to Jellyfin with the user's own token so its permissions apply.
+export function isLocalLibrary(lib: Pick<LibraryRow, 'isProxy'>): boolean {
+  return !lib.isProxy && getSetting('sync_enabled', '1') !== '0';
 }
 
 export function createLibrary(input: CreateLibraryInput): LibraryRow {

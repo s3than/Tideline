@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { getLibraries, getMediaPage, getSetting, toLibraryDisplayItem } from '../../../lib/db';
+import { getLibraries, getMediaPage, isLocalLibrary, toLibraryDisplayItem } from '../../../lib/db';
 import { getLibraryId, getLibraryItems, jellyfinItemToDisplayItem } from '../../../lib/jellyfin';
 import { json } from '../../../lib/response';
 import { PAGE_SIZE } from '../../../lib/constants';
@@ -14,7 +14,7 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   const page = Math.max(0, parseInt(url.searchParams.get('page') ?? '0', 10));
   const startIndex = page * PAGE_SIZE;
 
-  if (!library.isProxy && getSetting('sync_enabled', '1') !== '0') {
+  if (isLocalLibrary(library)) {
     const local = getMediaPage(library.slug, startIndex, PAGE_SIZE);
     if (local.total > 0) {
       return json({
