@@ -80,6 +80,7 @@ export {
   getMediaById,
   getSeasonIdsBySeriesId,
   clearMediaByLibrary,
+  writeSync,
   setMediaLeaving,
   getRandomPickFromMedia,
   getMediaStubsForLibrary,

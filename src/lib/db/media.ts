@@ -120,6 +120,12 @@ export function upsertMediaBatch(rows: MediaInsert[]): void {
   })();
 }
 
+// Runs a sync's writes as one transaction, so readers never see a half-applied
+// library and a failure leaves the previous rows in place.
+export function writeSync(apply: () => void): void {
+  openDb().transaction(apply)();
+}
+
 export function getMediaStubsForLibrary(slug: string): Map<string, string | null> {
   const rows = openDb()
     .prepare(

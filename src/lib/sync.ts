@@ -7,6 +7,7 @@ import {
   getMediaStubsForLibrary,
   deleteMediaByIds,
   deleteSeasonsByLibrary,
+  writeSync,
   type LibraryRow,
   type MediaInsert,
   type SyncResult,
@@ -111,8 +112,10 @@ async function syncLibraryUnlocked(lib: LibraryRow): Promise<SyncResult> {
       }
     }
 
-    clearMediaByLibrary(lib.slug);
-    upsertMediaBatch([...rows, ...seasonRows]);
+    writeSync(() => {
+      clearMediaByLibrary(lib.slug);
+      upsertMediaBatch([...rows, ...seasonRows]);
+    });
 
     return { slug: lib.slug, label: lib.label, synced: rows.length + seasonRows.length };
   } catch (err: unknown) {
@@ -192,20 +195,13 @@ async function diffSyncLibrary(lib: LibraryRow): Promise<SyncResult> {
       }
     }
 
-    deleteMediaByIds(removed);
-
-    let upserted = 0;
-    if (toFetch.length > 0) {
-      const items = await fetchItemsByIds(toFetch);
-      upsertMediaBatch(items.map((item) => itemToInsert(item, lib)));
-      upserted = items.length;
-    }
+    // Fetch everything before writing anything.
+    const items = await fetchItemsByIds(toFetch);
+    const seasonRows: MediaInsert[] = [];
 
     // Seasons: always re-fetch leaving-soon set (small, cheap)
     if (lib.itemType === 'Series') {
-      deleteSeasonsByLibrary(lib.slug);
       const leavingItems = await getLeavingSoonItems(jellyfinId, 'Series,Season');
-      const seasonRows: MediaInsert[] = [];
       for (const item of leavingItems) {
         if (item.Type === 'Season' && item.SeriesId) {
           seasonRows.push({
@@ -226,10 +222,18 @@ async function diffSyncLibrary(lib: LibraryRow): Promise<SyncResult> {
           });
         }
       }
-      upsertMediaBatch(seasonRows);
     }
 
-    return { slug: lib.slug, label: lib.label, synced: upserted + removed.length };
+    writeSync(() => {
+      deleteMediaByIds(removed);
+      upsertMediaBatch(items.map((item) => itemToInsert(item, lib)));
+      if (lib.itemType === 'Series') {
+        deleteSeasonsByLibrary(lib.slug);
+        upsertMediaBatch(seasonRows);
+      }
+    });
+
+    return { slug: lib.slug, label: lib.label, synced: items.length + removed.length };
   } catch (err: unknown) {
     return { slug: lib.slug, label: lib.label, synced: 0, error: toErrorMessage(err) };
   }
