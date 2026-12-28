@@ -17,7 +17,6 @@ export {
   getItemDetail,
   addItemTags,
   removeItemLeavingSoonTags,
-  deleteJellyfinItem,
   refreshJellyfinLibrary,
   getSeasonEpisodes,
   getSeriesSeasons,
@@ -29,7 +28,6 @@ export {
   posterUrl,
   backdropUrl,
   jellyfinWebUrl,
-  itemWebUrl,
   itemTypeLabel,
   jellyfinItemToDisplayItem,
 } from './urls';

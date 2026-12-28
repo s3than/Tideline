@@ -18,10 +18,6 @@ export function jellyfinWebUrl(itemId: string): string {
   return `${jellyfinExternalBase()}/web/index.html#!/details?id=${itemId}`;
 }
 
-export function itemWebUrl(item: JellyfinItem): string {
-  return jellyfinWebUrl(item.Id);
-}
-
 export function jellyfinItemToDisplayItem(item: JellyfinItem): LibraryDisplayItem {
   return {
     id: item.Id,

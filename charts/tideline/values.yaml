@@ -2,7 +2,7 @@
 replicaCount: 1
 
 image:
-  repository: codeberg.org/s3than/tideline
+  repository: ghcr.io/s3than/tideline
   tag: latest
   pullPolicy: IfNotPresent
 
