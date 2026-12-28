@@ -22,20 +22,8 @@ let legacyRevokeStarted = false;
 
 const PUBLIC = ['/login', '/api/auth/login', '/api/auth/logout'];
 
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self'",
-  "img-src 'self' data: blob:",
-  "worker-src blob: 'self'",
-  "connect-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-].join('; ');
-
+// The Content-Security-Policy header is set by Astro (astro.config.mjs).
 function setSecurityHeaders(resp: Response): Response {
-  resp.headers.set('Content-Security-Policy', CSP);
   resp.headers.set('X-Content-Type-Options', 'nosniff');
   resp.headers.set('Referrer-Policy', 'same-origin');
   return resp;
