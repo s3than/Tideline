@@ -79,7 +79,6 @@ type CollapsedSeries = {
   resolvedDays: number;
   seriesStatus: string | null;
   librarySlug: string;
-  seasonIds: string[];
 };
 // Pre-collect seriesStatus from Series items before building display rows
 const leavingSoonSeriesStatus = new Map<string, string | null>();
@@ -99,7 +98,6 @@ for (const [seriesId, seasons] of leavingSeasonsBySeries) {
     ),
     seriesStatus: leavingSoonSeriesStatus.get(seriesId) ?? null,
     librarySlug: first.librarySlug,
-    seasonIds: seasons.map((s) => s.jellyfinId),
   });
 }
 
@@ -110,7 +108,6 @@ type DisplayItem = {
   resolvedDays: number;
   seriesStatus: string | null;
   librarySlug: string;
-  seasonIds: string[];
 };
 
 // Pass 2: build display items, skipping duplicates
@@ -135,7 +132,6 @@ for (const item of leavingSoonItems) {
         resolvedDays: item.resolvedDays,
         seriesStatus: null,
         librarySlug: item.librarySlug,
-        seasonIds: [item.jellyfinId],
       });
     }
   } else if (item.itemType === 'Series' && collapsedSeriesIds.has(item.jellyfinId)) {
@@ -148,7 +144,6 @@ for (const item of leavingSoonItems) {
       resolvedDays: item.resolvedDays,
       seriesStatus: item.seriesStatus,
       librarySlug: item.librarySlug,
-      seasonIds: [item.jellyfinId],
     });
   }
 }
@@ -421,7 +416,7 @@ for (const item of displayItems.filter((i) => leavingSoonEnabledSlugs.has(i.libr
                               <button
                                 type="button"
                                 data-retag-btn
-                                data-season-ids={JSON.stringify(item.seasonIds)}
+                                data-item-id={item.jellyfinId}
                                 class="whitespace-nowrap rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-40"
                               >
                                 Retag
@@ -508,27 +503,23 @@ for (const item of displayItems.filter((i) => leavingSoonEnabledSlugs.has(i.libr
     btn.addEventListener('click', async () => {
       if (btn.disabled) return;
       btn.disabled = true;
-      const ids: string[] = JSON.parse(btn.dataset.seasonIds ?? '[]');
+      // A show row posts the series; the server applies it to the tagged seasons.
+      const id = btn.dataset.itemId!;
       const days = getDaysFromRow(btn);
       btn.textContent = 'Retagging…';
 
       try {
-        const results = await Promise.all(
-          ids.map((id) =>
-            fetch(`/api/admin/leaving-soon/${id}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ days }),
-            }).then((r) => r.json().then((d) => ({ ok: r.ok, data: d }))),
-          ),
-        );
-        const failed = results.filter((r) => !r.ok);
-        if (failed.length === 0) {
+        const resp = await fetch(`/api/admin/leaving-soon/${id}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ days }),
+        });
+        if (resp.ok) {
           btn.textContent = `Tagged (${days}d) ✓`;
           btn.classList.add('border-green-500/30', 'text-green-400');
           setTimeout(() => window.location.reload(), 800);
         } else {
-          btn.textContent = `Failed (${failed.length}/${ids.length})`;
+          btn.textContent = 'Failed';
           btn.classList.add('text-red-400');
           btn.disabled = false;
         }

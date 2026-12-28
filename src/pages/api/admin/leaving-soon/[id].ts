@@ -42,8 +42,12 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
     const entry = leavingSoonExpiry(days);
     tagItemLeavingSoon(id, entry);
     // Seasons share the series countdown so the collapsed show row starts at tag time.
-    for (const seasonId of getSeasonIdsBySeriesId(id)) upsertLeavingSoon(seasonId, entry);
-    await addItemTags(id, ['leaving-soon', `lv-${days}`]);
+    const seasonIds = getSeasonIdsBySeriesId(id);
+    for (const seasonId of seasonIds) upsertLeavingSoon(seasonId, entry);
+    // Season tags must match too, or their old lv-N would override the new countdown.
+    for (const itemId of [id, ...seasonIds]) {
+      await addItemTags(itemId, ['leaving-soon', `lv-${days}`]);
+    }
 
     const item = getMediaById(id);
     if (item) {
