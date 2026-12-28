@@ -4,8 +4,8 @@ import {
   createSession,
   enforceSessionLimit,
   SESSION_TTL_MS,
-  isLoginLocked,
-  recordFailedLogin,
+  reserveLoginAttempt,
+  releaseLoginAttempt,
   clearLoginAttempts,
   getSetting,
 } from '../../../lib/db';
@@ -46,11 +46,6 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   const ip = resolveClientIp(request, clientAddress);
   console.log('[auth/login] Client IP resolved:', ip);
 
-  if (ip && isLoginLocked(ip)) {
-    console.warn('[auth/login] IP locked due to rate limiting:', ip);
-    return json({ error: 'Too many failed attempts. Try again later.' }, 429);
-  }
-
   let username: string, password: string;
   try {
     const body = (await request.json()) as { username?: string; password?: string };
@@ -68,6 +63,10 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
 
   const jellyfinUrl = jellyfinBase();
+  if (ip && !reserveLoginAttempt(ip)) {
+    console.warn('[auth/login] IP locked due to rate limiting:', ip);
+    return json({ error: 'Too many failed attempts. Try again later.' }, 429);
+  }
   console.log('[auth/login] Attempting Jellyfin auth at:', jellyfinUrl);
   let resp: Response;
   try {
@@ -86,12 +85,17 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
       '[auth/login] Jellyfin request failed:',
       e instanceof Error ? e.message : String(e),
     );
+    if (ip) releaseLoginAttempt(ip);
     return json({ error: 'Could not reach Jellyfin server' }, 502);
   }
 
   if (!resp.ok) {
     console.warn('[auth/login] Jellyfin auth rejected (status ' + resp.status + ')');
-    if (ip) recordFailedLogin(ip);
+    // Only a rejection counts against the caller; a Jellyfin fault does not.
+    if (resp.status >= 500) {
+      if (ip) releaseLoginAttempt(ip);
+      return json({ error: 'Jellyfin returned an error' }, 502);
+    }
     return json({ error: 'Invalid username or password' }, 401);
   }
 
@@ -101,6 +105,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     console.log('[auth/login] Jellyfin auth successful for user:', auth.User.Name);
   } catch (e) {
     console.error('[auth/login] Failed to parse Jellyfin response:', e);
+    if (ip) releaseLoginAttempt(ip);
     return json({ error: 'Invalid Jellyfin response' }, 502);
   }
 

@@ -50,7 +50,7 @@ export {
   SESSION_TTL_MS,
 } from './sessions';
 export { getUserLibrarySort, setUserLibrarySort } from './preferences';
-export { isLoginLocked, recordFailedLogin, clearLoginAttempts } from './loginAttempts';
+export { reserveLoginAttempt, releaseLoginAttempt, clearLoginAttempts } from './loginAttempts';
 export {
   addKeepRequest,
   removeKeepRequest,
