@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { openDb } from './connection';
 import type { SessionRow, UserRow } from './types';
 import { getUserById } from './users';
-import { hashToken } from '../sessionCrypto';
+import { hashToken, seal, unseal } from '../sessionCrypto';
 import { revokeDevices } from '../jellyfin/devices';
 
 // Opaque random tokens, never the user's own id — a leaked/guessed token can't
@@ -40,7 +40,15 @@ export function createSession(
     `INSERT INTO sessions (token, jellyfin_id, jellyfin_token, ip_address, user_agent, device_id,
        created_at, last_active_at, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?)`,
-  ).run(hashToken(token), jellyfinId, jellyfinToken, ipAddress, userAgent, deviceId, expiresAt);
+  ).run(
+    hashToken(token),
+    jellyfinId,
+    seal(token, jellyfinToken),
+    ipAddress,
+    userAgent,
+    deviceId,
+    expiresAt,
+  );
 
   return { token, expiresAt };
 }
@@ -58,8 +66,9 @@ export function getSessionUser(token: string): { user: UserRow; jellyfinToken: s
     return null;
   }
   const user = getUserById(row.jellyfin_id);
-  if (!user) return null;
-  return { user, jellyfinToken: row.jellyfin_token };
+  const jellyfinToken = unseal(token, row.jellyfin_token);
+  if (!user || jellyfinToken == null) return null;
+  return { user, jellyfinToken };
 }
 
 // Only writes if last_active_at is stale by more than 5 minutes to avoid a

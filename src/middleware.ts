@@ -4,6 +4,7 @@ import { isJellyfinConfigured, JellyfinSessionExpiredError } from './lib/jellyfi
 import './lib/setupToken';
 import { initScheduler } from './lib/scheduler';
 import { revalidateUser } from './lib/auth';
+import { revokeLegacyDevice } from './lib/jellyfin/devices';
 import { logDistStructure } from './lib/startup-check';
 import { json } from './lib/response';
 
@@ -16,6 +17,8 @@ if (!startupLogged) {
 
 // Initialize scheduler (runs once)
 initScheduler();
+
+let legacyRevokeStarted = false;
 
 const PUBLIC = ['/login', '/api/auth/login', '/api/auth/logout'];
 
@@ -56,6 +59,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   if (pathname === '/setup') return context.redirect('/');
+
+  if (!legacyRevokeStarted) {
+    legacyRevokeStarted = true;
+    void revokeLegacyDevice();
+  }
 
   if (!PUBLIC.includes(pathname)) {
     console.log('[middleware] Protected path, checking auth');

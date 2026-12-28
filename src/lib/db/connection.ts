@@ -1,7 +1,6 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { hashToken } from '../sessionCrypto';
 
 const DB_PATH = process.env.DB_FILE ?? '/data/tideline.db';
 
@@ -197,14 +196,13 @@ export function openDb(): Database.Database {
     })();
   }
 
-  // Migration: hash session tokens that were stored in the clear
-  if ((_db.pragma('user_version', { simple: true }) as number) < 1) {
-    _db.transaction(() => {
-      const rows = _db!.prepare('SELECT token FROM sessions').all() as { token: string }[];
-      const update = _db!.prepare('UPDATE sessions SET token = ? WHERE token = ?');
-      for (const { token } of rows) update.run(hashToken(token), token);
-      _db!.pragma('user_version = 1');
-    })();
+  // Migration: drop sessions that hold plaintext tokens, and scrub them from the
+  // free pages and WAL. Everyone signs in again once.
+  if ((_db.pragma('user_version', { simple: true }) as number) < 2) {
+    _db.exec('DELETE FROM sessions');
+    _db.exec('VACUUM');
+    _db.pragma('wal_checkpoint(TRUNCATE)');
+    _db.pragma('user_version = 2');
   }
 
   return _db;
