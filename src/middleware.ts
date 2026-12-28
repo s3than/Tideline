@@ -1,10 +1,11 @@
 import { defineMiddleware } from 'astro:middleware';
-import { getSessionUser, touchSession } from './lib/db';
-import { isJellyfinConfigured } from './lib/jellyfin/client';
+import { getSessionUser, touchSession, deleteSession } from './lib/db';
+import { isJellyfinConfigured, JellyfinSessionExpiredError } from './lib/jellyfin/client';
 import './lib/setupToken';
 import { initScheduler } from './lib/scheduler';
 import { revalidateUser } from './lib/auth';
 import { logDistStructure } from './lib/startup-check';
+import { json } from './lib/response';
 
 // Log dist structure once at startup
 let startupLogged = false;
@@ -78,7 +79,17 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   console.log('[middleware] Proceeding to next handler');
 
-  const resp = await next();
+  let resp: Response;
+  try {
+    resp = await next();
+  } catch (e) {
+    if (!(e instanceof JellyfinSessionExpiredError)) throw e;
+    const token = context.cookies.get('auth')?.value;
+    if (token) deleteSession(token);
+    context.cookies.delete('auth', { path: '/' });
+    if (pathname.startsWith('/api/')) return json({ error: e.message }, 401);
+    return context.redirect('/login');
+  }
   resp.headers.set('Content-Security-Policy', CSP);
   return resp;
 });

@@ -1,6 +1,11 @@
 import type { APIRoute } from 'astro';
 import { getLibraries, getMediaPage, isLocalLibrary, toLibraryDisplayItem } from '../../../lib/db';
-import { getLibraryId, getLibraryItems, jellyfinItemToDisplayItem } from '../../../lib/jellyfin';
+import {
+  getLibraryId,
+  getLibraryItems,
+  jellyfinItemToDisplayItem,
+  unlessExpired,
+} from '../../../lib/jellyfin';
 import { json } from '../../../lib/response';
 import { PAGE_SIZE } from '../../../lib/constants';
 
@@ -26,16 +31,13 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     }
   }
 
-  const jellyfinId = await getLibraryId(library.jellyfinName);
-  if (!jellyfinId) return json({ error: 'Library not found in Jellyfin' }, 502);
-
-  const { items, total } = await getLibraryItems(
-    jellyfinId,
-    library.itemType,
-    startIndex,
-    PAGE_SIZE,
-    userToken,
-  );
+  const result = await getLibraryId(library.jellyfinName)
+    .then((id) =>
+      id ? getLibraryItems(id, library.itemType, startIndex, PAGE_SIZE, userToken) : null,
+    )
+    .catch(unlessExpired(null));
+  if (!result) return json({ error: 'Could not load library from Jellyfin' }, 502);
+  const { items, total } = result;
 
   return json({
     items: items.map(jellyfinItemToDisplayItem),

@@ -135,6 +135,16 @@ export class JellyfinSessionExpiredError extends Error {
   }
 }
 
+// `.catch()` handler for calls a page can live without. An expired session still
+// propagates so the middleware can sign the user out.
+export function unlessExpired<T>(fallback: T): (e: unknown) => T {
+  return (e) => {
+    if (e instanceof JellyfinSessionExpiredError) throw e;
+    console.error('[jellyfin]', e instanceof Error ? e.message : String(e));
+    return fallback;
+  };
+}
+
 export class JellyfinApiError extends Error {
   constructor(
     readonly status: number,

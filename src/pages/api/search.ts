@@ -5,6 +5,7 @@ import {
   posterUrl,
   backdropUrl,
   jellyfinWebUrl,
+  unlessExpired,
   type JellyfinItem,
 } from '../../lib/jellyfin';
 import { getLibraries, isLocalLibrary, searchMedia, type MediaRow } from '../../lib/db';
@@ -64,8 +65,10 @@ export const GET: APIRoute = async ({ url, locals }) => {
         const items = searchMedia(lib.slug, q, 6).map((row) => localHit(row));
         return { slug: lib.slug, label: lib.label, items };
       }
-      const libraryId = await getLibraryId(lib.jellyfinName);
-      const items = libraryId ? await searchItems(libraryId, q, lib.itemType, 6, userToken) : [];
+      // One failing library must not take the others down with it.
+      const items = await getLibraryId(lib.jellyfinName)
+        .then((id) => (id ? searchItems(id, q, lib.itemType, 6, userToken) : []))
+        .catch(unlessExpired<JellyfinItem[]>([]));
       return { slug: lib.slug, label: lib.label, items: items.map(jellyfinHit) };
     }),
   );
