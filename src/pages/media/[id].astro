@@ -29,11 +29,12 @@ import {
   isSonarrConfigured,
   resolveSonarrExternalUrl,
 } from '../../lib/arr/sonarr';
+import { ITEM_ID_RE } from '../../lib/response';
 import { formatRuntime, leavingBadgeClass } from '../../lib/format';
 import { parseLvDays, soonest } from '../../lib/leavingDays';
 
 const { id } = Astro.params;
-if (!id) return Astro.redirect('/');
+if (!id || !ITEM_ID_RE.test(id)) return new Response(null, { status: 404 });
 
 const userToken = Astro.locals.jellyfinToken;
 // Ignore rows left over from a library that is now proxied, so Jellyfin decides visibility.
@@ -501,13 +502,14 @@ if (runtime) textMeta.push(runtime);
                   clip-rule="evenodd"
                 />
               </svg>
-              {nominateActive ? 'Nominated' : 'Suggest leaving soon'}
+              <span class="nominate-label">
+                {nominateActive ? 'Nominated' : 'Suggest leaving soon'}
+              </span>
             </button>
-            {nominationCount > 0 && (
-              <p class="nominate-count pl-1 text-[11px] text-white/30">
-                {nominationCount} {nominationCount === 1 ? 'user' : 'users'} suggested
-              </p>
-            )}
+            <p class="nominate-count pl-1 text-[11px] text-white/30" data-count={nominationCount}>
+              {nominationCount > 0 &&
+                `${nominationCount} ${nominationCount === 1 ? 'user' : 'users'} suggested`}
+            </p>
           </div>
         )
       }
@@ -858,7 +860,7 @@ if (runtime) textMeta.push(runtime);
     btn.setAttribute('aria-pressed', String(active));
     btn.classList.toggle('nominate-active', active);
     btn.title = active ? 'Withdraw nomination' : 'Suggest this item should be leaving soon';
-    const label = btn.querySelector('svg ~ *') as HTMLElement | null;
+    const label = btn.querySelector<HTMLElement>('.nominate-label');
     if (label) label.textContent = active ? 'Nominated' : 'Suggest leaving soon';
     if (delta !== 0) {
       const countEl = btn.closest('div')?.querySelector<HTMLElement>('.nominate-count');

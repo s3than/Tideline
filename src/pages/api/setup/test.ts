@@ -8,7 +8,12 @@ export const POST: APIRoute = async ({ request }) => {
     return json({ ok: false, error: 'Already configured' }, 403);
   }
 
-  const body = (await request.json()) as { url?: string; apiKey?: string; setupToken?: string };
+  const body = (await request.json().catch(() => null)) as {
+    url?: string;
+    apiKey?: string;
+    setupToken?: string;
+  };
+  if (!body) return json({ ok: false, error: 'Invalid body' }, 400);
   const { url, apiKey, setupToken } = body;
 
   if (!validateSetupToken(setupToken ?? '')) {

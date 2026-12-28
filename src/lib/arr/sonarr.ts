@@ -37,6 +37,7 @@ async function sonarrFetch<T>(path: string, options?: RequestInit): Promise<T> {
   if (!resolveSonarrApiKey()) throw new Error('Sonarr API key not configured');
 
   const resp = await fetch(`${base}${path}`, {
+    signal: AbortSignal.timeout(30_000),
     ...options,
     headers: { ...sonarrHeaders(), ...((options?.headers as Record<string, string>) ?? {}) },
   });
@@ -75,6 +76,7 @@ export async function verifySonarr(
   try {
     const resp = await fetch(`${base.replace(/\/$/, '')}/api/v3/system/status`, {
       headers: sonarrHeaders(apiKey),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!resp.ok) return { ok: false, error: `Sonarr returned ${resp.status}` };
     const data = (await resp.json()) as SonarrStatus;

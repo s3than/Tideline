@@ -78,10 +78,10 @@ export function getAllSessions(): SessionRow[] {
               s.created_at, s.last_active_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.jellyfin_id = s.jellyfin_id
-       WHERE s.expires_at > datetime('now')
+       WHERE s.expires_at > ?
        ORDER BY s.last_active_at DESC NULLS LAST`,
     )
-    .all() as {
+    .all(new Date().toISOString()) as {
     token: string;
     jellyfin_id: string;
     name: string;

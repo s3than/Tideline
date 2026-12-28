@@ -16,7 +16,7 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   const library = getLibraries().find((l) => l.slug === params.slug && l.viewInMenu);
   if (!library) return json({ error: 'Not found' }, 404);
 
-  const page = Math.max(0, parseInt(url.searchParams.get('page') ?? '0', 10));
+  const page = Math.max(0, parseInt(url.searchParams.get('page') ?? '0', 10) || 0);
   const startIndex = page * PAGE_SIZE;
 
   if (isLocalLibrary(library)) {

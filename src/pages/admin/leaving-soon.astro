@@ -457,24 +457,29 @@ for (const item of displayItems.filter((i) => leavingSoonEnabledSlugs.has(i.libr
     setTimeout(() => tr.remove(), 200);
   }
 
-  function getDaysFromRow(btn: HTMLElement): number {
+  // Returns null, and says so on the button, if the input isn't a usable number of days.
+  function getDaysFromRow(btn: HTMLElement): number | null {
     const td = btn.closest('td');
     const input = td?.querySelector<HTMLInputElement>('[data-days-input]');
-    const val = input ? parseInt(input.value, 10) : NaN;
-    return Number.isFinite(val) && val > 0 ? val : 30;
+    const val = input ? Number(input.value) : NaN;
+    if (Number.isInteger(val) && val >= 1 && val <= 365) return val;
+    btn.textContent = 'Enter 1–365';
+    return null;
   }
 
   document.querySelectorAll<HTMLButtonElement>('[data-action-btn]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (btn.disabled) return;
-      btn.disabled = true;
       const id = btn.dataset.itemId!;
       const action = btn.dataset.action!;
+      const days = action === 'tag' ? getDaysFromRow(btn) : null;
+      if (action === 'tag' && days == null) return;
+      btn.disabled = true;
 
       btn.textContent = action === 'tag' ? 'Tagging…' : 'Untagging…';
 
       try {
-        const body = action === 'tag' ? JSON.stringify({ days: getDaysFromRow(btn) }) : undefined;
+        const body = action === 'tag' ? JSON.stringify({ days }) : undefined;
         const resp = await fetch(`/api/admin/leaving-soon/${id}`, {
           method: action === 'tag' ? 'POST' : 'DELETE',
           headers: { 'Content-Type': 'application/json' },
@@ -502,10 +507,11 @@ for (const item of displayItems.filter((i) => leavingSoonEnabledSlugs.has(i.libr
   document.querySelectorAll<HTMLButtonElement>('[data-retag-btn]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (btn.disabled) return;
-      btn.disabled = true;
       // A show row posts the series; the server applies it to the tagged seasons.
       const id = btn.dataset.itemId!;
       const days = getDaysFromRow(btn);
+      if (days == null) return;
+      btn.disabled = true;
       btn.textContent = 'Retagging…';
 
       try {

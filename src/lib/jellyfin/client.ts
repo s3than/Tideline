@@ -160,9 +160,6 @@ export async function fetchJson<T>(path: string, userToken?: string): Promise<T>
   const headers = userToken
     ? { Authorization: `MediaBrowser Token="${userToken}"`, 'Content-Type': 'application/json' }
     : makeHeaders();
-  console.log(
-    `[fetchJson] using ${userToken ? `user token ...${userToken.slice(-6)}` : 'global key'}`,
-  );
   const start = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -222,14 +219,14 @@ export async function getLibraryId(name: string): Promise<string | null> {
 export async function searchItems(
   libraryId: string,
   query: string,
-  itemTypes: string,
+  itemType: 'Movie' | 'Series' | 'Collection',
   limit = 6,
   userToken?: string,
 ): Promise<JellyfinItem[]> {
   const data = await fetchJson<ItemsResponse>(
     `/Items?ParentId=${encodeURIComponent(libraryId)}&Recursive=true` +
       `&SearchTerm=${encodeURIComponent(query)}` +
-      `&IncludeItemTypes=${itemTypes}` +
+      `&IncludeItemTypes=${jellyfinItemType(itemType)}` +
       `&Fields=ImageTags,BackdropImageTags,ProductionYear,Overview,CommunityRating` +
       `&Limit=${limit}` +
       `&SortBy=SortName&SortOrder=Ascending`,

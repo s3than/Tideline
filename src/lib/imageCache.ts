@@ -70,16 +70,23 @@ export async function serveProxiedImage(
       status: 200,
       headers: {
         'Content-Type': hit.contentType,
-        'Cache-Control': 'public, max-age=86400, immutable',
+        'Cache-Control': 'private, max-age=86400, immutable',
         'X-Cache': 'HIT',
       },
     });
   }
 
   const start = Date.now();
-  const resp = await fetch(upstreamUrl, {
-    headers: { Authorization: `MediaBrowser Token="${authToken}"` },
-  });
+  let resp: Response;
+  try {
+    resp = await fetch(upstreamUrl, {
+      headers: { Authorization: `MediaBrowser Token="${authToken}"` },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (e) {
+    console.error('[image]', e instanceof Error ? e.message : String(e));
+    return new Response(null, { status: 502 });
+  }
   const ms = Date.now() - start;
 
   if (!resp.ok) {
@@ -106,7 +113,7 @@ export async function serveProxiedImage(
     status: 200,
     headers: {
       'Content-Type': contentType,
-      'Cache-Control': 'public, max-age=86400, immutable',
+      'Cache-Control': 'private, max-age=86400, immutable',
       'X-Cache': 'MISS',
     },
   });

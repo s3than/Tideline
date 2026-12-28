@@ -41,9 +41,8 @@ export const POST: APIRoute = async ({ params, locals }) => {
       if (!tmdbId) return json({ error: 'Item has no TMDb ID — cannot locate in Radarr' }, 422);
 
       const radarrMovie = await findRadarrMovieByTmdbId(tmdbId);
-      if (radarrMovie) {
-        await deleteRadarrMovie(radarrMovie.id);
-      }
+      if (!radarrMovie) return json({ error: 'Not found in Radarr, nothing was deleted' }, 404);
+      await deleteRadarrMovie(radarrMovie.id);
 
       deleteMediaByIds([id]);
       removeLeavingSoon(id);
@@ -51,7 +50,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
       clearNominations(id);
       void refreshJellyfinLibrary().catch(() => {});
 
-      return json({ ok: true, deletedFrom: radarrMovie ? 'radarr+jellyfin' : 'jellyfin' });
+      return json({ ok: true, deletedFrom: 'radarr+jellyfin' });
     }
 
     if (item.itemType === 'Series') {
@@ -61,9 +60,8 @@ export const POST: APIRoute = async ({ params, locals }) => {
       if (!tvdbId) return json({ error: 'Series has no TVDb ID — cannot locate in Sonarr' }, 422);
 
       const sonarrSeries = await findSonarrSeriesByTvdbId(tvdbId);
-      if (sonarrSeries) {
-        await deleteSonarrSeries(sonarrSeries.id);
-      }
+      if (!sonarrSeries) return json({ error: 'Not found in Sonarr, nothing was deleted' }, 404);
+      await deleteSonarrSeries(sonarrSeries.id);
 
       const seasonIds = getSeasonIdsBySeriesId(id);
       const allIds = [id, ...seasonIds];
@@ -75,7 +73,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
       }
       void refreshJellyfinLibrary().catch(() => {});
 
-      return json({ ok: true, deletedFrom: sonarrSeries ? 'sonarr+jellyfin' : 'jellyfin' });
+      return json({ ok: true, deletedFrom: 'sonarr+jellyfin' });
     }
 
     if (item.itemType === 'Season') {
@@ -91,11 +89,12 @@ export const POST: APIRoute = async ({ params, locals }) => {
       }
 
       const sonarrSeries = await findSonarrSeriesByTvdbId(tvdbId);
-      if (sonarrSeries && item.indexNumber != null) {
-        const files = await getSeasonEpisodeFiles(sonarrSeries.id, item.indexNumber);
-        await deleteEpisodeFilesBulk(files.map((f) => f.id));
-        await unmonitorSeason(sonarrSeries.id, item.indexNumber);
+      if (!sonarrSeries || item.indexNumber == null) {
+        return json({ error: 'Season not found in Sonarr, nothing was deleted' }, 404);
       }
+      const files = await getSeasonEpisodeFiles(sonarrSeries.id, item.indexNumber);
+      await deleteEpisodeFilesBulk(files.map((f) => f.id));
+      await unmonitorSeason(sonarrSeries.id, item.indexNumber);
 
       deleteMediaByIds([id]);
       removeLeavingSoon(id);
@@ -103,7 +102,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
       clearNominations(id);
       void refreshJellyfinLibrary().catch(() => {});
 
-      return json({ ok: true, deletedFrom: sonarrSeries ? 'sonarr+jellyfin' : 'jellyfin' });
+      return json({ ok: true, deletedFrom: 'sonarr+jellyfin' });
     }
 
     return json({ error: `Unsupported item type: ${item.itemType}` }, 422);

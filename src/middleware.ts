@@ -31,6 +31,13 @@ const CSP = [
   "base-uri 'self'",
 ].join('; ');
 
+function setSecurityHeaders(resp: Response): Response {
+  resp.headers.set('Content-Security-Policy', CSP);
+  resp.headers.set('X-Content-Type-Options', 'nosniff');
+  resp.headers.set('Referrer-Policy', 'same-origin');
+  return resp;
+}
+
 function isSetupPath(pathname: string): boolean {
   return pathname === '/setup' || pathname.startsWith('/api/setup/');
 }
@@ -45,8 +52,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (!isJellyfinConfigured()) {
     if (!isSetupPath(pathname)) return context.redirect('/setup');
     const resp = await next();
-    resp.headers.set('Content-Security-Policy', CSP);
-    return resp;
+    return setSecurityHeaders(resp);
   }
 
   if (pathname === '/setup') return context.redirect('/');
@@ -90,6 +96,5 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (pathname.startsWith('/api/')) return json({ error: e.message }, 401);
     return context.redirect('/login');
   }
-  resp.headers.set('Content-Security-Policy', CSP);
-  return resp;
+  return setSecurityHeaders(resp);
 });

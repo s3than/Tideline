@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { addItemTags, removeItemLeavingSoonTags } from '../../../../lib/jellyfin';
 import {
-  getSetting,
+  fallbackDays,
   clearKeepRequests,
   tagItemLeavingSoon,
   leavingSoonExpiry,
@@ -28,16 +28,10 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
   const { id } = params;
   if (!id || !ITEM_ID_RE.test(id)) return json({ error: 'Bad request' }, 400);
 
-  let days: number;
-  try {
-    const body = await request.json().catch(() => ({}));
-    const parsed = Number(body?.days);
-    days =
-      Number.isFinite(parsed) && parsed > 0
-        ? parsed
-        : parseInt(getSetting('leaving_soon_days_fallback', '30'), 10);
-  } catch {
-    days = parseInt(getSetting('leaving_soon_days_fallback', '30'), 10);
+  const body = (await request.json().catch(() => ({}))) as { days?: unknown } | null;
+  const days = body?.days == null ? fallbackDays() : Number(body.days);
+  if (!Number.isInteger(days) || days < 1 || days > 365) {
+    return json({ error: 'days must be an integer 1–365' }, 400);
   }
 
   try {
