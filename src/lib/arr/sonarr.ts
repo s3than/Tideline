@@ -8,7 +8,7 @@ export function resolveSonarrExternalUrl(): string {
   ).replace(/\/$/, '');
 }
 
-function resolveSonarrInternalUrl(): string {
+export function resolveSonarrInternalUrl(): string {
   const internal = (
     import.meta.env.SONARR_INTERNAL_URL ||
     process.env.SONARR_INTERNAL_URL ||

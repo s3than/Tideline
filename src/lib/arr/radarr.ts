@@ -8,7 +8,7 @@ export function resolveRadarrExternalUrl(): string {
   ).replace(/\/$/, '');
 }
 
-function resolveRadarrInternalUrl(): string {
+export function resolveRadarrInternalUrl(): string {
   const internal = (
     import.meta.env.RADARR_INTERNAL_URL ||
     process.env.RADARR_INTERNAL_URL ||

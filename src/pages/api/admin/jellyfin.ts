@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { verifyJellyfinServer } from '../../../lib/jellyfin/client';
 import { getSetting, setSetting } from '../../../lib/db';
 import { json, requireAdmin, validHttpUrl } from '../../../lib/response';
+import { needsNewKey } from '../../../lib/keyGuard';
 
 const ENV_URL = import.meta.env.JELLYFIN_URL || process.env.JELLYFIN_URL || undefined;
 const ENV_INTERNAL_URL =
@@ -71,6 +72,23 @@ export const PATCH: APIRoute = async ({ request, locals }) => {
   if (!effectiveApiKey) return json({ error: 'API key is required' }, 400);
 
   const verifyBase = effectiveInternalUrl || effectiveExternalUrl;
+  const currentBase =
+    (ENV_INTERNAL_URL ?? getSetting('jellyfin_internal_url', '')) ||
+    (ENV_URL ?? getSetting('jellyfin_url', ''));
+  if (
+    needsNewKey({
+      currentUrl: currentBase,
+      nextUrl: verifyBase,
+      newKey: !!newApiKey,
+      storedKey: !!getSetting('jellyfin_api_key', ''),
+      envKey: !!ENV_API_KEY,
+    })
+  ) {
+    const error = ENV_API_KEY
+      ? 'The API key comes from the environment, so set the new URL there too'
+      : 'Enter the API key again to change the Jellyfin host';
+    return json({ error }, 400);
+  }
   const verify = await verifyJellyfinServer(verifyBase, effectiveApiKey);
   if (!verify.ok) return json({ error: verify.error }, 400);
 
