@@ -13,8 +13,8 @@ export interface KeepRequestGroup {
 
 // A request is valid for an item that is currently leaving soon, or for the
 // series a leaving-soon season belongs to (grouped show cards request the
-// whole show). Returns false if the item isn't eligible.
-export function addKeepRequest(itemId: string, userId: string): boolean {
+// whole show). Returns null if the item isn't eligible.
+export function addKeepRequest(itemId: string, userId: string): 'added' | 'exists' | null {
   const db = openDb();
 
   let target = db
@@ -37,21 +37,23 @@ export function addKeepRequest(itemId: string, userId: string): boolean {
     }
   }
 
-  if (!target) return false;
+  if (!target) return null;
 
-  db.prepare(
-    `
+  const { changes } = db
+    .prepare(
+      `
     INSERT INTO keep_requests (item_id, jellyfin_id, item_name, library_slug)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(item_id, jellyfin_id) DO NOTHING
   `,
-  ).run(itemId, userId, target.name, target.library_slug);
+    )
+    .run(itemId, userId, target.name, target.library_slug);
   // A keep request and a leaving-soon nomination are mutually exclusive per user
   db.prepare('DELETE FROM leaving_soon_nominations WHERE item_id = ? AND jellyfin_id = ?').run(
     itemId,
     userId,
   );
-  return true;
+  return changes > 0 ? 'added' : 'exists';
 }
 
 export function removeKeepRequest(itemId: string, userId: string): void {

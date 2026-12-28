@@ -9,12 +9,11 @@ export const PUT: APIRoute = ({ params, locals, request }) => {
   const { id } = params;
   if (!id || !ITEM_ID_RE.test(id)) return json({ error: 'Bad request' }, 400);
 
-  if (!addKeepRequest(id, locals.user.jellyfinId)) {
-    return json({ error: 'Item is not leaving soon' }, 404);
-  }
+  const outcome = addKeepRequest(id, locals.user.jellyfinId);
+  if (!outcome) return json({ error: 'Item is not leaving soon' }, 404);
 
   const item = getMediaById(id);
-  if (item) {
+  if (item && outcome === 'added') {
     sendNotification({
       type: 'keep_requested',
       itemName: item.name,

@@ -17,20 +17,23 @@ export function addNomination(
   userId: string,
   itemName: string,
   librarySlug: string | null,
-): void {
+): boolean {
   const db = openDb();
-  db.transaction(() => {
-    db.prepare(
-      `
+  return db.transaction(() => {
+    const { changes } = db
+      .prepare(
+        `
       INSERT INTO leaving_soon_nominations (item_id, jellyfin_id, item_name, library_slug)
       VALUES (?, ?, ?, ?)
       ON CONFLICT(item_id, jellyfin_id) DO NOTHING
     `,
-    ).run(itemId, userId, itemName, librarySlug ?? null);
+      )
+      .run(itemId, userId, itemName, librarySlug);
     db.prepare('DELETE FROM keep_requests WHERE item_id = ? AND jellyfin_id = ?').run(
       itemId,
       userId,
     );
+    return changes > 0;
   })();
 }
 
