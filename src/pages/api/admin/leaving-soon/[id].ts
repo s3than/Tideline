@@ -10,6 +10,7 @@ import {
   upsertLeavingSoon,
   getLibraries,
   setMediaLeaving,
+  removeLeavingSoon,
 } from '../../../../lib/db';
 import { sendNotification } from '../../../../lib/notifications';
 import {
@@ -40,15 +41,16 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
   }
 
   try {
-    const entry = leavingSoonExpiry(days);
-    tagItemLeavingSoon(id, entry);
-    // Seasons share the series countdown so the collapsed show row starts at tag time.
     const seasonIds = getSeasonIdsBySeriesId(id);
-    for (const seasonId of seasonIds) upsertLeavingSoon(seasonId, entry);
-    // Season tags must match too, or their old lv-N would override the new countdown.
+    // Jellyfin first: nothing local changes unless it accepts the tags. Season tags
+    // must match too, or their old lv-N would override the new countdown.
     for (const itemId of [id, ...seasonIds]) {
       await addItemTags(itemId, ['leaving-soon', `lv-${days}`]);
     }
+    const entry = leavingSoonExpiry(days);
+    tagItemLeavingSoon(id, entry);
+    // Seasons share the series countdown so the collapsed show row starts at tag time.
+    for (const seasonId of seasonIds) upsertLeavingSoon(seasonId, entry);
     setMediaLeaving([id, ...seasonIds], days);
 
     const item = getMediaById(id);
@@ -80,8 +82,13 @@ export const DELETE: APIRoute = async ({ params, locals, request }) => {
 
   try {
     const item = getMediaById(id);
-    await removeItemLeavingSoonTags(id);
-    clearKeepRequests(id);
+    const ids = [id, ...getSeasonIdsBySeriesId(id)];
+    for (const itemId of ids) await removeItemLeavingSoonTags(itemId);
+    for (const itemId of ids) {
+      removeLeavingSoon(itemId);
+      clearKeepRequests(itemId);
+    }
+    setMediaLeaving(ids, null);
 
     if (item) {
       const lib = getLibraries().find((l) => l.slug === item.librarySlug);

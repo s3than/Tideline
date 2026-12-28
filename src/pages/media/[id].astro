@@ -3,7 +3,6 @@ import { Image } from 'astro:assets';
 import Layout from '../../layouts/Layout.astro';
 import {
   getMediaById,
-  getLeavingSoonEntry,
   resolveDaysLeft,
   getKeepRequestItemIdsForUser,
   getNominationItemIdsForUser,
@@ -30,8 +29,8 @@ import {
   isSonarrConfigured,
   resolveSonarrExternalUrl,
 } from '../../lib/arr/sonarr';
-import { formatRuntime, leavingBadgeClass, todayStr } from '../../lib/format';
-import { daysLeft, parseLvDays, soonest } from '../../lib/leavingDays';
+import { formatRuntime, leavingBadgeClass } from '../../lib/format';
+import { parseLvDays, soonest } from '../../lib/leavingDays';
 
 const { id } = Astro.params;
 if (!id) return Astro.redirect('/');
@@ -124,8 +123,8 @@ const nominationLibrarySlug =
 // Leaving-soon countdown per season (for Series pages)
 const seasonLeavingDays = new Map<string, number>();
 for (const season of seasons) {
-  const entry = getLeavingSoonEntry(season.Id);
-  if (entry) seasonLeavingDays.set(season.Id, daysLeft(entry.expiresOn, todayStr()));
+  if (!season.Tags?.includes('leaving-soon')) continue;
+  seasonLeavingDays.set(season.Id, resolveDaysLeft(season.Id, parseLvDays(season.Tags), id));
 }
 
 // Leaving-soon countdown for the main item. A show counts down to its soonest season.

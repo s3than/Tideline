@@ -317,7 +317,7 @@ export async function getSeriesSeasons(
 ): Promise<JellyfinItem[]> {
   try {
     const data = await fetchJson<ItemsResponse>(
-      `/Shows/${seriesId}/Seasons?Fields=ImageTags,ProductionYear,EpisodeCount,ChildCount,IndexNumber,Overview`,
+      `/Shows/${seriesId}/Seasons?Fields=Tags,ImageTags,ProductionYear,EpisodeCount,ChildCount,IndexNumber,Overview`,
       userToken,
     );
     return data.Items ?? [];
