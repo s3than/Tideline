@@ -44,6 +44,7 @@ jellyfin:
   existingSecretKey: 'jellyfin-api-key'
 
 # Extra environment variables, e.g. IMAGE_CACHE_MAX_MB or RATE_LIMIT_*.
+# Set TIDELINE_SECRET_KEY from a Secret to encrypt API keys saved in the UI.
 env: []
 # env:
 #   - name: IMAGE_CACHE_MAX_MB

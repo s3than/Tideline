@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { encryptStoredSecrets } from '../secretSettings';
 
 const DB_PATH = process.env.DB_FILE ?? '/data/tideline.db';
 
@@ -204,6 +205,8 @@ export function openDb(): Database.Database {
     _db.pragma('wal_checkpoint(TRUNCATE)');
     _db.pragma('user_version = 2');
   }
+
+  encryptStoredSecrets(_db);
 
   return _db;
 }
