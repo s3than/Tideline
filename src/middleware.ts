@@ -3,6 +3,7 @@ import { getSessionUser, touchSession } from './lib/db';
 import { isJellyfinConfigured } from './lib/jellyfin/client';
 import './lib/setupToken';
 import { initScheduler } from './lib/scheduler';
+import { revalidateUser } from './lib/auth';
 import { logDistStructure } from './lib/startup-check';
 
 // Log dist structure once at startup
@@ -58,18 +59,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
 
     const session = getSessionUser(token);
-    if (!session) {
-      console.log('[middleware] Session not found, clearing cookie and redirecting');
+    const user = session && (await revalidateUser(session.user));
+    if (!session || !user) {
+      console.log('[middleware] Session not valid, clearing cookie and redirecting');
       context.cookies.delete('auth', { path: '/' });
       return context.redirect('/login');
     }
 
-    console.log('[middleware] Auth successful for user:', session.user.name);
-    context.locals.user = session.user;
+    console.log('[middleware] Auth successful for user:', user.name);
+    context.locals.user = user;
     context.locals.jellyfinToken = session.jellyfinToken;
     touchSession(token);
 
-    if (pathname.startsWith('/admin') && !session.user.isAdministrator) {
+    if (pathname.startsWith('/admin') && !user.isAdministrator) {
       console.log('[middleware] Non-admin accessing /admin, redirecting');
       return context.redirect('/');
     }

@@ -135,6 +135,16 @@ export class JellyfinSessionExpiredError extends Error {
   }
 }
 
+export class JellyfinApiError extends Error {
+  constructor(
+    readonly status: number,
+    url: string,
+  ) {
+    super(`Jellyfin API ${status}: ${url}`);
+    this.name = 'JellyfinApiError';
+  }
+}
+
 export async function fetchJson<T>(path: string, userToken?: string): Promise<T> {
   const url = `${jellyfinBase()}${path}`;
   const headers = userToken
@@ -156,7 +166,7 @@ export async function fetchJson<T>(path: string, userToken?: string): Promise<T>
   console.log(`[jellyfin] ${resp.status} ${path} (${ms}ms)`);
   if (!resp.ok) {
     if (resp.status === 401 && userToken) throw new JellyfinSessionExpiredError();
-    throw new Error(`Jellyfin API ${resp.status}: ${url}`);
+    throw new JellyfinApiError(resp.status, url);
   }
   return resp.json() as Promise<T>;
 }

@@ -36,7 +36,7 @@ export {
   fallbackDays,
 } from './leavingSoon';
 export { getSetting, setSetting } from './settings';
-export { upsertUser, getUserById, getUsersWithSessionCounts } from './users';
+export { upsertUser, updateUserPolicy, getUserById, getUsersWithSessionCounts } from './users';
 export {
   createSession,
   getSessionUser,

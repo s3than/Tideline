@@ -25,6 +25,16 @@ export function upsertUser(user: Omit<UserRow, 'lastSeen'>): void {
     );
 }
 
+export function updateUserPolicy(
+  user: Pick<UserRow, 'jellyfinId' | 'isAdministrator' | 'enableMediaPlayback'>,
+): void {
+  openDb()
+    .prepare(
+      'UPDATE users SET is_administrator = ?, enable_media_playback = ? WHERE jellyfin_id = ?',
+    )
+    .run(user.isAdministrator ? 1 : 0, user.enableMediaPlayback ? 1 : 0, user.jellyfinId);
+}
+
 export function getUserById(jellyfinId: string): UserRow | null {
   const row = openDb().prepare('SELECT * FROM users WHERE jellyfin_id = ?').get(jellyfinId) as
     | {
