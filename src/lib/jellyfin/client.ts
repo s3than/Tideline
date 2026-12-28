@@ -119,7 +119,7 @@ export async function verifyJellyfinServer(
   }
 }
 
-function makeHeaders(): HeadersInit {
+export function makeHeaders(): HeadersInit {
   return {
     Authorization: `MediaBrowser Token="${jellyfinApiKey()}"`,
     'Content-Type': 'application/json',

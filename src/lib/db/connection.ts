@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { hashToken } from '../sessionHash';
+import { hashToken } from '../sessionCrypto';
 
 const DB_PATH = process.env.DB_FILE ?? '/data/tideline.db';
 
@@ -64,6 +64,7 @@ export function openDb(): Database.Database {
       jellyfin_token  TEXT NOT NULL DEFAULT '',
       ip_address      TEXT,
       user_agent      TEXT,
+      device_id       TEXT,
       created_at      TEXT NOT NULL DEFAULT (datetime('now')),
       last_active_at  TEXT NOT NULL DEFAULT (datetime('now')),
       expires_at      TEXT NOT NULL
@@ -150,6 +151,9 @@ export function openDb(): Database.Database {
   }
   if (!sessionCols.includes('ip_address')) {
     _db.exec(`ALTER TABLE sessions ADD COLUMN ip_address TEXT`);
+  }
+  if (!sessionCols.includes('device_id')) {
+    _db.exec(`ALTER TABLE sessions ADD COLUMN device_id TEXT`);
   }
   if (!sessionCols.includes('user_agent')) {
     _db.exec(`ALTER TABLE sessions ADD COLUMN user_agent TEXT`);

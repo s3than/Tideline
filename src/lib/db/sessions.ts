@@ -2,15 +2,24 @@ import { randomBytes } from 'node:crypto';
 import { openDb } from './connection';
 import type { SessionRow, UserRow } from './types';
 import { getUserById } from './users';
-import { hashToken } from '../sessionHash';
+import { hashToken } from '../sessionCrypto';
+import { revokeDevices } from '../jellyfin/devices';
 
 // Opaque random tokens, never the user's own id — a leaked/guessed token can't
 // be derived from anything public, and sessions are individually revocable.
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
+// Every removal goes through here so the Jellyfin token ends with the session.
+function removeSessions(where: string, value: string): void {
+  const rows = openDb()
+    .prepare(`DELETE FROM sessions WHERE ${where} RETURNING device_id`)
+    .all(value) as { device_id: string | null }[];
+  void revokeDevices(rows.flatMap((row) => row.device_id ?? []));
+}
+
 export function pruneExpiredSessions(): void {
-  openDb().prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
+  removeSessions('expires_at <= ?', new Date().toISOString());
 }
 
 export function createSession(
@@ -18,14 +27,20 @@ export function createSession(
   jellyfinToken: string,
   ipAddress: string | null,
   userAgent: string | null,
+  deviceId: string,
 ): { token: string; expiresAt: string } {
-  pruneExpiredSessions();
   const db = openDb();
+  // Jellyfin already revoked this device's old token when it issued the new one.
+  // Drop those rows first, without revoking, or the new token would go too.
+  db.prepare('DELETE FROM sessions WHERE device_id = ?').run(deviceId);
+  pruneExpiredSessions();
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
   db.prepare(
-    "INSERT INTO sessions (token, jellyfin_id, jellyfin_token, ip_address, user_agent, created_at, last_active_at, expires_at) VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?)",
-  ).run(hashToken(token), jellyfinId, jellyfinToken, ipAddress, userAgent, expiresAt);
+    `INSERT INTO sessions (token, jellyfin_id, jellyfin_token, ip_address, user_agent, device_id,
+       created_at, last_active_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?)`,
+  ).run(hashToken(token), jellyfinId, jellyfinToken, ipAddress, userAgent, deviceId, expiresAt);
 
   return { token, expiresAt };
 }
@@ -66,8 +81,7 @@ export function enforceSessionLimit(jellyfinId: string, max: number): void {
 
   if (rows.length > max) {
     const toDelete = rows.slice(max);
-    const del = db.prepare('DELETE FROM sessions WHERE token = ?');
-    for (const row of toDelete) del.run(row.token);
+    for (const row of toDelete) deleteSessionById(row.token);
   }
 }
 
@@ -110,9 +124,9 @@ export function deleteSession(token: string): void {
 
 // `id` is the stored hash, as listed to admins.
 export function deleteSessionById(id: string): void {
-  openDb().prepare('DELETE FROM sessions WHERE token = ?').run(id);
+  removeSessions('token = ?', id);
 }
 
 export function deleteSessionsForUser(jellyfinId: string): void {
-  openDb().prepare('DELETE FROM sessions WHERE jellyfin_id = ?').run(jellyfinId);
+  removeSessions('jellyfin_id = ?', jellyfinId);
 }

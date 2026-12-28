@@ -11,6 +11,8 @@ import {
 } from '../../../lib/db';
 import { jellyfinBase } from '../../../lib/jellyfin/client';
 import { json } from '../../../lib/response';
+import { deviceIdFor } from '../../../lib/sessionCrypto';
+import { randomUUID } from 'node:crypto';
 
 interface JellyfinAuthResponse {
   AccessToken: string;
@@ -68,14 +70,19 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     return json({ error: 'Too many failed attempts. Try again later.' }, 429);
   }
   console.log('[auth/login] Attempting Jellyfin auth at:', jellyfinUrl);
+  // Identifies this browser across logins, so signing in again reuses one Jellyfin device.
+  const existingBrowserId = cookies.get('device')?.value;
+  const browserId = /^[0-9a-f-]{36}$/.test(existingBrowserId ?? '')
+    ? existingBrowserId!
+    : randomUUID();
+  const deviceId = deviceIdFor(browserId, username);
   let resp: Response;
   try {
     resp = await fetch(`${jellyfinUrl}/Users/AuthenticateByName`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization:
-          'MediaBrowser Client="Tideline", Device="Server", DeviceId="tideline-server", Version="1.0.0"',
+        Authorization: `MediaBrowser Client="Tideline", Device="Server", DeviceId="${deviceId}", Version="1.0.0"`,
       },
       body: JSON.stringify({ Username: username, Pw: password }),
     });
@@ -121,7 +128,7 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   console.log('[auth/login] User upserted:', auth.User.Name);
 
   const userAgent = request.headers.get('user-agent');
-  const { token } = createSession(auth.User.Id, auth.AccessToken, ip, userAgent);
+  const { token } = createSession(auth.User.Id, auth.AccessToken, ip, userAgent, deviceId);
   console.log('[auth/login] Session created for user:', auth.User.Name);
 
   const maxSessions = parseInt(getSetting('max_sessions_per_user', '5'), 10);
@@ -134,6 +141,13 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
     sameSite: 'strict',
     path: '/',
     maxAge: SESSION_TTL_MS / 1000,
+  });
+  cookies.set('device', browserId, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'strict',
+    path: '/api/auth',
+    maxAge: 365 * 24 * 60 * 60,
   });
   console.log('[auth/login] Auth cookie set, login successful');
 
