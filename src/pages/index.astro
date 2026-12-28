@@ -72,6 +72,12 @@ function groupByShow(items: JellyfinItem[]): ShowEntry[] {
   const result: ShowEntry[] = standalones.map((item) => ({ grouped: false, item }));
   const standaloneIds = new Set(standalones.map((s) => s.Id));
 
+  // A show that is leaving as a whole still counts down to its soonest season.
+  for (const item of standalones) {
+    const seasons = seasonMap.get(item.Id);
+    if (seasons) item.resolvedDays = Math.min(itemDays(item), ...seasons.map(itemDays));
+  }
+
   for (const [seriesId, seasons] of seasonMap.entries()) {
     if (standaloneIds.has(seriesId)) continue;
     const sorted = [...seasons].sort((a, b) => (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0));

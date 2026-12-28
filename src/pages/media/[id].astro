@@ -4,6 +4,7 @@ import Layout from '../../layouts/Layout.astro';
 import {
   getMediaById,
   getLeavingSoonEntry,
+  resolveDaysLeft,
   getKeepRequestItemIdsForUser,
   getNominationItemIdsForUser,
   getNominationCount,
@@ -17,8 +18,6 @@ import {
   getSeriesSeasons,
   getCollectionItems,
   jellyfinWebUrl,
-  daysFromTags,
-  daysUntil,
   JellyfinSessionExpiredError,
 } from '../../lib/jellyfin';
 import {
@@ -31,7 +30,8 @@ import {
   isSonarrConfigured,
   resolveSonarrExternalUrl,
 } from '../../lib/arr/sonarr';
-import { formatRuntime, leavingBadgeClass } from '../../lib/format';
+import { formatRuntime, leavingBadgeClass, todayStr } from '../../lib/format';
+import { daysLeft, parseLvDays, soonest } from '../../lib/leavingDays';
 
 const { id } = Astro.params;
 if (!id) return Astro.redirect('/');
@@ -121,27 +121,26 @@ const nominationLibrarySlug =
     ? (getMediaById(jellyfinDetail.SeriesId)?.librarySlug ?? '')
     : '');
 
-// Leaving-soon countdown for the main item
-const isLeavingSoon =
-  localItem?.leavingSoon ?? (jellyfinDetail?.Tags ?? []).includes('leaving-soon');
-let leavingDaysLeft: number | null = null;
-if (isLeavingSoon) {
-  const entry = getLeavingSoonEntry(id);
-  if (entry?.expiresOn) {
-    leavingDaysLeft = daysUntil(entry.expiresOn);
-  } else if (jellyfinDetail?.Tags?.length) {
-    leavingDaysLeft = daysFromTags(jellyfinDetail.Tags);
-  } else if (localItem?.leavingDays != null) {
-    leavingDaysLeft = localItem.leavingDays;
-  }
-}
-
 // Leaving-soon countdown per season (for Series pages)
 const seasonLeavingDays = new Map<string, number>();
 for (const season of seasons) {
   const entry = getLeavingSoonEntry(season.Id);
-  if (entry?.expiresOn) seasonLeavingDays.set(season.Id, daysUntil(entry.expiresOn));
+  if (entry) seasonLeavingDays.set(season.Id, daysLeft(entry.expiresOn, todayStr()));
 }
+
+// Leaving-soon countdown for the main item. A show counts down to its soonest season.
+const isLeavingSoon =
+  localItem?.leavingSoon ?? (jellyfinDetail?.Tags ?? []).includes('leaving-soon');
+const leavingDaysLeft = isLeavingSoon
+  ? soonest([
+      resolveDaysLeft(
+        id,
+        parseLvDays(jellyfinDetail?.Tags ?? []) ?? localItem?.leavingDays ?? null,
+        localItem?.seriesId ?? jellyfinDetail?.SeriesId,
+      ),
+      ...seasonLeavingDays.values(),
+    ])
+  : null;
 
 // Per-user button state — only computed when a user is logged in
 const userId = Astro.locals.user?.jellyfinId ?? null;

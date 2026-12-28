@@ -93,7 +93,10 @@ for (const [seriesId, seasons] of leavingSeasonsBySeries) {
   const first = seasons[0];
   collapsedSeriesIds.set(seriesId, {
     name: first.seriesName ?? first.name,
-    resolvedDays: Math.min(...seasons.map((s) => s.resolvedDays)),
+    resolvedDays: Math.min(
+      ...leavingSoonItems.filter((i) => i.jellyfinId === seriesId).map((i) => i.resolvedDays),
+      ...seasons.map((s) => s.resolvedDays),
+    ),
     seriesStatus: leavingSoonSeriesStatus.get(seriesId) ?? null,
     librarySlug: first.librarySlug,
     seasonIds: seasons.map((s) => s.jellyfinId),

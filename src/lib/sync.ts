@@ -12,6 +12,7 @@ import {
   type SyncResult,
 } from './db';
 import { toErrorMessage } from './response';
+import { parseLvDays } from './leavingDays';
 import {
   getLibraryId,
   fetchAllLibraryItems,
@@ -22,11 +23,6 @@ import {
 } from './jellyfin';
 
 export type { SyncResult };
-
-function parseLeavingDays(tags: string[]): number | null {
-  const tag = tags.find((t) => /^lv-\d+$/.test(t));
-  return tag ? parseInt(tag.slice(3), 10) : null;
-}
 
 // Serialise all syncs. diffSyncLibrary deletes Season rows then awaits Jellyfin before
 // re-adding them; a concurrent sync's prune in that window would see them missing.
@@ -86,7 +82,7 @@ async function syncLibraryUnlocked(lib: LibraryRow): Promise<SyncResult> {
       episodeCount: item.EpisodeCount ?? null,
       itemType: lib.itemType,
       leavingSoon: item.Tags?.includes('leaving-soon') ?? false,
-      leavingDays: parseLeavingDays(item.Tags ?? []),
+      leavingDays: parseLvDays(item.Tags ?? []),
       jellyfinLastSaved: item.DateLastSaved ?? null,
     }));
 
@@ -106,7 +102,7 @@ async function syncLibraryUnlocked(lib: LibraryRow): Promise<SyncResult> {
             posterTag: item.ImageTags?.Primary ?? null,
             itemType: 'Season',
             leavingSoon: true,
-            leavingDays: parseLeavingDays(item.Tags ?? []),
+            leavingDays: parseLvDays(item.Tags ?? []),
             seriesId: item.SeriesId,
             indexNumber: item.IndexNumber ?? null,
             seriesName: item.SeriesName ?? null,
@@ -156,7 +152,7 @@ function itemToInsert(item: import('./jellyfin').JellyfinItem, lib: LibraryRow):
     episodeCount: item.EpisodeCount ?? null,
     itemType: lib.itemType,
     leavingSoon: item.Tags?.includes('leaving-soon') ?? false,
-    leavingDays: parseLeavingDays(item.Tags ?? []),
+    leavingDays: parseLvDays(item.Tags ?? []),
     jellyfinLastSaved: item.DateLastSaved ?? null,
   };
 }
@@ -223,7 +219,7 @@ async function diffSyncLibrary(lib: LibraryRow): Promise<SyncResult> {
             posterTag: item.ImageTags?.Primary ?? null,
             itemType: 'Season',
             leavingSoon: true,
-            leavingDays: parseLeavingDays(item.Tags ?? []),
+            leavingDays: parseLvDays(item.Tags ?? []),
             seriesId: item.SeriesId,
             indexNumber: item.IndexNumber ?? null,
             seriesName: item.SeriesName ?? null,

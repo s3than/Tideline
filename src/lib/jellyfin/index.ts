@@ -23,7 +23,7 @@ export {
   getSeriesSeasons,
   getCollectionItems,
 } from './client';
-export { enrichLeavingSoon, daysFromTags, daysUntil, itemDays, sortByDays } from './leaving';
+export { enrichLeavingSoon, daysFromTags, itemDays, sortByDays } from './leaving';
 export { getMonthPick } from './picks';
 export {
   posterUrl,

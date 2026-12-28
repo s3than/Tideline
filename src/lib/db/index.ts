@@ -32,6 +32,8 @@ export {
   pruneStaleLeavingSoon,
   removeLeavingSoon,
   leavingSoonExpiry,
+  resolveDaysLeft,
+  fallbackDays,
 } from './leavingSoon';
 export { getSetting, setSetting } from './settings';
 export { upsertUser, getUserById, getUsersWithSessionCounts } from './users';
